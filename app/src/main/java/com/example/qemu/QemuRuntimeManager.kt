@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
-import android.os.ParcelFileDescriptor
+import com.example.model.AudioAdapter
 import com.example.model.FirmwareType
 import com.example.model.QemuRuntimeStatus
 import com.example.model.VmConfig
@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.File
@@ -25,6 +26,7 @@ import java.io.InputStreamReader
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class QemuEngineState(
     val status: VmStatus = VmStatus.STOPPED,
@@ -63,15 +65,19 @@ class QemuRuntimeManager(private val context: Context) {
     val isDisplayConnected: StateFlow<Boolean> = rfbClient.connected
 
     private var activeProcess: Process? = null
-    private var isoPfd: ParcelFileDescriptor? = null
+    private var isoNbdServer: SafIsoNbdServer? = null
     private var monitorJob: Job? = null
     private var uptimeJob: Job? = null
     private var activeConfig: VmConfig? = null
+    private val bootMutex = Mutex()
+    private val bundledAssetsExtracted = AtomicBoolean(false)
 
     private val logBuffer = ArrayDeque<String>(MAX_LOG_LINES)
+    private val qemuErrorTail = ArrayDeque<String>(12)
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     fun inspectRuntime(): QemuRuntimeStatus {
+        ensureBundledQemuDataExtracted()
         val nativeDir = context.applicationInfo.nativeLibraryDir.orEmpty()
         val hostAbi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown"
 
@@ -85,15 +91,19 @@ class QemuRuntimeManager(private val context: Context) {
         val firmwareDir = File(context.filesDir, "firmware")
         val ovmfCode = listOf(
             File(firmwareDir, "OVMF_CODE.fd"),
+            File(File(context.filesDir, "qemu-data"), "edk2-x86_64-code.fd"),
             File(nativeDir, "libovmf_code.so"),
         ).firstOrNull { it.exists() && it.length() > 65536 }
 
-        val ovmfVars = File(firmwareDir, "OVMF_VARS.fd").takeIf { it.exists() }
+        val ovmfVars = listOf(
+            File(firmwareDir, "OVMF_VARS.fd"),
+            File(File(context.filesDir, "qemu-data"), "edk2-i386-vars.fd"),
+        ).firstOrNull { it.exists() && it.length() > 0 }
 
         val binaryExecutable = foundBinary?.canExecute() == true
         val summary = when {
             foundBinary == null ->
-                "QEMU ARM64 runtime binary (libqemu_system_x86_64.so) is not bundled in jniLibs/$hostAbi yet. Build via the GitHub Actions workflow with Android ARM64 QEMU binaries packaged in app/src/main/jniLibs/arm64-v8a/."
+                "QEMU ARM64 runtime binary (libqemu_system_x86_64.so) is not bundled in jniLibs/$hostAbi yet. Rebuild and download the APK from GitHub Actions."
             !binaryExecutable ->
                 "Found ${foundBinary.name} but execute permission is blocked by host SELinux/ABI policy."
             ovmfCode == null ->
@@ -126,8 +136,13 @@ class QemuRuntimeManager(private val context: Context) {
         config: VmConfig,
         onDiagnosticError: suspend (title: String, message: String, exceptionType: String) -> Unit,
     ): Boolean = withContext(Dispatchers.IO) {
+        if (!bootMutex.tryLock()) {
+            appendLog("Ignored duplicate boot request while VM startup is already in progress.")
+            return@withContext false
+        }
         try {
             stopInternal(force = true)
+            synchronized(qemuErrorTail) { qemuErrorTail.clear() }
 
             val runtime = refreshRuntimeStatus()
             activeConfig = config
@@ -140,17 +155,32 @@ class QemuRuntimeManager(private val context: Context) {
                 null
             }
 
-            // Open SAF ISO descriptor safely so QEMU can read ISO without root or broad storage permissions
+            // Expose SAF content:// ISO over loopback read-only NBD so ProcessBuilder FD closure
+            // on Android 16 never breaks CD-ROM access and zero internal storage is duplicated.
             val resolvedIsoPath: String? = if (!config.isoUri.isNullOrBlank()) {
                 val uri = Uri.parse(config.isoUri)
-                val pfd = context.contentResolver.openFileDescriptor(uri, "r")
-                if (pfd == null) {
-                    val err = "Cannot open ISO file via Storage Access Framework. Permission may have been revoked or the file was moved."
-                    failBoot("ISO Access Error", err, "FileNotFoundException", "", onDiagnosticError)
-                    return@withContext false
+                val directFile = if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+                    File(uri.path!!).takeIf { it.isFile && it.canRead() }
+                } else {
+                    null
                 }
-                isoPfd = pfd
-                "/proc/self/fd/${pfd.fd}"
+                if (directFile != null) {
+                    directFile.absolutePath
+                } else {
+                    val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                    if (pfd == null) {
+                        val err = "Cannot open ISO file via Storage Access Framework. Permission may have been revoked or the file was moved."
+                        failBoot("ISO Access Error", err, "FileNotFoundException", "", onDiagnosticError)
+                        return@withContext false
+                    }
+                    val server = SafIsoNbdServer.fromParcelFileDescriptor(
+                        pfd = pfd,
+                        onLog = { appendLog(it) },
+                    )
+                    server.start(scope)
+                    isoNbdServer = server
+                    server.qemuNbdUri
+                }
             } else {
                 null
             }
@@ -179,9 +209,9 @@ class QemuRuntimeManager(private val context: Context) {
                     appendLine("Host ABI: ${runtime.hostAbi}")
                     appendLine()
                     appendLine("WINDROID-11 does not simulate a fake Windows boot screen. To boot real Windows x86_64 ISOs:")
-                    appendLine("1. Package a compatible Android arm64-v8a QEMU build as app/src/main/jniLibs/arm64-v8a/libqemu_system_x86_64.so (built via NDK / Termux-compatible Android ELF).")
-                    appendLine("2. Import OVMF_CODE.fd UEFI firmware in Settings or VM Config.")
-                    appendLine("3. Rebuild and install the APK via GitHub Actions.")
+                    appendLine("1. Build the APK via the GitHub Actions workflow (which bundles verified Android arm64-v8a QEMU binaries).")
+                    appendLine("2. Install the newly built APK from GitHub Actions Artifacts.")
+                    appendLine("3. Attach your Windows 11 x64 ISO and press Boot PC.")
                 }
                 failBoot(
                     title = "QEMU Runtime Not Packaged",
@@ -220,6 +250,10 @@ class QemuRuntimeManager(private val context: Context) {
                 environment()["LD_LIBRARY_PATH"] = runtime.nativeLibDir
                 environment()["HOME"] = context.filesDir.absolutePath
                 environment()["TMPDIR"] = context.cacheDir.absolutePath
+                environment()["XDG_RUNTIME_DIR"] = context.cacheDir.absolutePath
+                if (config.audioAdapter == AudioAdapter.NONE) {
+                    environment()["QEMU_AUDIO_DRV"] = "none"
+                }
             }
 
             val process = processBuilder.start()
@@ -231,6 +265,10 @@ class QemuRuntimeManager(private val context: Context) {
                 try {
                     while (true) {
                         val line = reader.readLine() ?: break
+                        synchronized(qemuErrorTail) {
+                            if (qemuErrorTail.size >= 12) qemuErrorTail.removeFirst()
+                            qemuErrorTail.addLast(line)
+                        }
                         appendLog("[QEMU] $line")
                     }
                 } catch (t: Throwable) {
@@ -252,7 +290,18 @@ class QemuRuntimeManager(private val context: Context) {
                             lastError = null,
                         )
                     } else {
-                        val msg = "QEMU exited unexpectedly with code $exitCode. Check QEMU logs in Diagnostics for firmware, memory, or graphics errors."
+                        val stderrTail = synchronized(qemuErrorTail) {
+                            qemuErrorTail.joinToString("\n").trim()
+                        }
+                        val msg = buildString {
+                            append("QEMU exited unexpectedly with code $exitCode.")
+                            if (stderrTail.isNotEmpty()) {
+                                append("\n\nQEMU output:\n")
+                                append(stderrTail)
+                            } else {
+                                append(" Check QEMU logs in Diagnostics for firmware, memory, or graphics errors.")
+                            }
+                        }
                         _engineState.value = _engineState.value.copy(
                             status = VmStatus.ERROR,
                             statusMessage = "VM exited with error ($exitCode)",
@@ -321,6 +370,10 @@ class QemuRuntimeManager(private val context: Context) {
                 onDiagnosticError = onDiagnosticError,
             )
             false
+        } finally {
+            if (bootMutex.isLocked) {
+                bootMutex.unlock()
+            }
         }
     }
 
@@ -499,16 +552,71 @@ class QemuRuntimeManager(private val context: Context) {
     }
 
     private fun closeIsoDescriptor() {
-        runCatching { isoPfd?.close() }
-        isoPfd = null
+        runCatching { isoNbdServer?.close() }
+        isoNbdServer = null
+    }
+
+    private fun ensureBundledQemuDataExtracted() {
+        if (!bundledAssetsExtracted.compareAndSet(false, true)) return
+        runCatching {
+            val assetManager = context.assets
+            val entries = assetManager.list("qemu-data") ?: return
+            if (entries.isEmpty()) return
+
+            val targetDir = File(context.filesDir, "qemu-data").apply { mkdirs() }
+            extractAssetTree(assetManager, "qemu-data", targetDir)
+
+            // If APK bundled EDK2 UEFI firmware, seed firmware/OVMF_CODE.fd & OVMF_VARS.fd offline
+            val firmwareDir = File(context.filesDir, "firmware").apply { mkdirs() }
+            val bundledCode = File(targetDir, "edk2-x86_64-code.fd")
+            val destCode = File(firmwareDir, "OVMF_CODE.fd")
+            if (bundledCode.isFile && bundledCode.length() > 65536 && (!destCode.exists() || destCode.length() <= 65536)) {
+                bundledCode.copyTo(destCode, overwrite = true)
+            }
+            val bundledVars = File(targetDir, "edk2-i386-vars.fd")
+            val destVars = File(firmwareDir, "OVMF_VARS.fd")
+            if (bundledVars.isFile && bundledVars.length() > 0 && (!destVars.exists() || destVars.length() == 0L)) {
+                bundledVars.copyTo(destVars, overwrite = true)
+            }
+        }
+    }
+
+    private fun extractAssetTree(
+        assetManager: android.content.res.AssetManager,
+        assetPath: String,
+        targetDir: File,
+    ) {
+        val children = assetManager.list(assetPath) ?: return
+        for (name in children) {
+            val childAssetPath = "$assetPath/$name"
+            val grandChildren = assetManager.list(childAssetPath)
+            if (grandChildren != null && grandChildren.isNotEmpty()) {
+                val subDir = File(targetDir, name).apply { mkdirs() }
+                extractAssetTree(assetManager, childAssetPath, subDir)
+            } else {
+                val outFile = File(targetDir, name)
+                if (!outFile.exists() || outFile.length() == 0L) {
+                    runCatching {
+                        assetManager.open(childAssetPath).use { input ->
+                            outFile.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun ensureOvmfVarsFile(vmId: Long): String {
         val dir = File(context.filesDir, "firmware").apply { mkdirs() }
         val varsFile = File(dir, "OVMF_VARS_vm_${vmId}.fd")
         if (!varsFile.exists()) {
-            val template = File(dir, "OVMF_VARS.fd")
-            if (template.exists()) {
+            val template = listOf(
+                File(dir, "OVMF_VARS.fd"),
+                File(File(context.filesDir, "qemu-data"), "edk2-i386-vars.fd"),
+            ).firstOrNull { it.exists() && it.length() > 0 }
+            if (template != null) {
                 template.copyTo(varsFile, overwrite = true)
             } else {
                 // Allocate standard 528 KiB blank UEFI NVRAM store

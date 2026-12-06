@@ -57,20 +57,42 @@ jobs:
             fi
           fi
 
+      - name: Install native ELF packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y patchelf binutils dpkg
+
+      - name: Cache Termux aarch64 QEMU packages
+        uses: actions/cache@v4
+        with:
+          path: .cache/termux-qemu-aarch64
+          key: termux-qemu-aarch64-v1-${{ hashFiles('scripts/bundle_android_qemu.py') }}
+          restore-keys: |
+            termux-qemu-aarch64-v1-
+
+      - name: Bundle Android ARM64 QEMU x86_64 runtime
+        run: |
+          python3 scripts/bundle_android_qemu.py --cache-dir .cache/termux-qemu-aarch64
+          ls -lh app/src/main/jniLibs/arm64-v8a/libqemu_system_x86_64.so
+
       - name: Build Debug APK
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Stage APK for Artifact Upload
+      - name: Stage and verify APK for Artifact Upload
         run: |
           mkdir -p artifacts
           APK_PATH="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
           test -f "$APK_PATH"
+          # Verify real ARM64 QEMU native executable is packaged inside the APK
+          unzip -l "$APK_PATH" | grep -q "lib/arm64-v8a/libqemu_system_x86_64.so"
           cp "$APK_PATH" artifacts/WINDROID-11-debug.apk
           APK_SIZE="$(du -h artifacts/WINDROID-11-debug.apk | cut -f1)"
+          ELF_COUNT="$(ls -1 app/src/main/jniLibs/arm64-v8a/*.so | wc -l)"
           echo "### WINDROID-11 APK Built Successfully" >> "$GITHUB_STEP_SUMMARY"
           echo "- File: \`WINDROID-11-debug.apk\` ($APK_SIZE)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Bundled ARM64 QEMU runtime: \`lib/arm64-v8a/libqemu_system_x86_64.so\` ($ELF_COUNT verified AArch64 ELF libraries)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK to Artifacts
         uses: actions/upload-artifact@v4
@@ -79,4 +101,5 @@ jobs:
           path: artifacts/WINDROID-11-debug.apk
           if-no-files-found: error
           retention-days: 30
+
 

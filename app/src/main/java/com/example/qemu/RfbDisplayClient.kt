@@ -50,9 +50,23 @@ class RfbDisplayClient {
         disconnect()
         renderJob = scope.launch(Dispatchers.IO) {
             try {
-                val s = Socket()
-                s.connect(InetSocketAddress("127.0.0.1", port), 3000)
-                s.tcpNoDelay = true
+                var connectedSocket: Socket? = null
+                var lastConnectError: Throwable? = null
+                for (attempt in 1..20) {
+                    if (!currentCoroutineContext().isActive) return@launch
+                    val candidate = Socket()
+                    try {
+                        candidate.connect(InetSocketAddress("127.0.0.1", port), 1500)
+                        candidate.tcpNoDelay = true
+                        connectedSocket = candidate
+                        break
+                    } catch (t: Throwable) {
+                        lastConnectError = t
+                        runCatching { candidate.close() }
+                        delay(300L)
+                    }
+                }
+                val s = connectedSocket ?: throw (lastConnectError ?: IllegalStateException("Unable to connect to QEMU VNC on 127.0.0.1:$port"))
                 socket = s
 
                 val input = DataInputStream(BufferedInputStream(s.getInputStream(), 65536))

@@ -53,7 +53,7 @@ object QemuCommandBuilder {
             "-name", config.name.ifBlank { "WINDROID-11" },
             "-machine", "$machineType,usb=on",
             "-accel", "tcg,thread=multi,tb-size=$tcgTbSizeMb",
-            "-cpu", "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+x2apic",
+            "-cpu", "qemu64,+ssse3,+sse4.1,+sse4.2,+popcnt,+cx16,+lahf_lm,+x2apic",
             "-smp", "cores=${config.cpuCores.coerceIn(1, 8)},threads=1,sockets=1",
             "-m", "${config.ramMb.coerceIn(512, 8192)}M",
             "-rtc", "base=localtime,clock=host",
@@ -79,10 +79,10 @@ object QemuCommandBuilder {
             )
         }
 
-        // Windows / OS ISO media
+        // Windows / OS ISO media (local path or loopback NBD bridge for Android SAF content:// URIs)
         if (!isoResolvedPath.isNullOrBlank()) {
             args += listOf(
-                "-drive", "file=$isoResolvedPath,if=ide,index=1,media=cdrom,readonly=on",
+                "-drive", "file=$isoResolvedPath,format=raw,if=ide,index=1,media=cdrom,readonly=on",
             )
         }
 
