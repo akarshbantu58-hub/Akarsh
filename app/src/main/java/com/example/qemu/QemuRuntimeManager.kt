@@ -26,7 +26,6 @@ import java.io.InputStreamReader
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.atomic.AtomicBoolean
 
 data class QemuEngineState(
     val status: VmStatus = VmStatus.STOPPED,
@@ -54,6 +53,20 @@ class QemuRuntimeManager(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val qmpClient = QmpClient()
     private val rfbClient = RfbDisplayClient()
+    private val bootMutex = Mutex()
+    private val assetExtractLock = Any()
+    @Volatile
+    private var bundledAssetsExtracted = false
+
+    private val logBuffer = ArrayDeque<String>(MAX_LOG_LINES)
+    private val qemuErrorTail = ArrayDeque<String>(12)
+    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
+
+    private var activeProcess: Process? = null
+    private var isoNbdServer: SafIsoNbdServer? = null
+    private var monitorJob: Job? = null
+    private var uptimeJob: Job? = null
+    private var activeConfig: VmConfig? = null
 
     private val _engineState = MutableStateFlow(
         QemuEngineState(runtimeStatus = inspectRuntime()),
@@ -64,20 +77,15 @@ class QemuRuntimeManager(private val context: Context) {
     val displayResolution: StateFlow<Pair<Int, Int>> = rfbClient.resolution
     val isDisplayConnected: StateFlow<Boolean> = rfbClient.connected
 
-    private var activeProcess: Process? = null
-    private var isoNbdServer: SafIsoNbdServer? = null
-    private var monitorJob: Job? = null
-    private var uptimeJob: Job? = null
-    private var activeConfig: VmConfig? = null
-    private val bootMutex = Mutex()
-    private val bundledAssetsExtracted = AtomicBoolean(false)
-
-    private val logBuffer = ArrayDeque<String>(MAX_LOG_LINES)
-    private val qemuErrorTail = ArrayDeque<String>(12)
-    private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
+    init {
+        // Extract any APK-bundled QEMU BIOS/UEFI assets off the main thread so startup stays instant
+        scope.launch {
+            ensureBundledQemuDataExtracted()
+            refreshRuntimeStatus()
+        }
+    }
 
     fun inspectRuntime(): QemuRuntimeStatus {
-        ensureBundledQemuDataExtracted()
         val nativeDir = context.applicationInfo.nativeLibraryDir.orEmpty()
         val hostAbi = Build.SUPPORTED_ABIS?.firstOrNull() ?: "unknown"
 
@@ -143,6 +151,7 @@ class QemuRuntimeManager(private val context: Context) {
         try {
             stopInternal(force = true)
             synchronized(qemuErrorTail) { qemuErrorTail.clear() }
+            ensureBundledQemuDataExtracted()
 
             val runtime = refreshRuntimeStatus()
             activeConfig = config
@@ -371,9 +380,7 @@ class QemuRuntimeManager(private val context: Context) {
             )
             false
         } finally {
-            if (bootMutex.isLocked) {
-                bootMutex.unlock()
-            }
+            bootMutex.unlock()
         }
     }
 
@@ -557,27 +564,31 @@ class QemuRuntimeManager(private val context: Context) {
     }
 
     private fun ensureBundledQemuDataExtracted() {
-        if (!bundledAssetsExtracted.compareAndSet(false, true)) return
-        runCatching {
-            val assetManager = context.assets
-            val entries = assetManager.list("qemu-data") ?: return
-            if (entries.isEmpty()) return
+        if (bundledAssetsExtracted) return
+        synchronized(assetExtractLock) {
+            if (bundledAssetsExtracted) return
+            runCatching {
+                val assetManager = context.assets ?: return
+                val entries = assetManager.list("qemu-data") ?: return
+                if (entries.isEmpty()) return
 
-            val targetDir = File(context.filesDir, "qemu-data").apply { mkdirs() }
-            extractAssetTree(assetManager, "qemu-data", targetDir)
+                val targetDir = File(context.filesDir, "qemu-data").apply { mkdirs() }
+                extractAssetTree(assetManager, "qemu-data", targetDir)
 
-            // If APK bundled EDK2 UEFI firmware, seed firmware/OVMF_CODE.fd & OVMF_VARS.fd offline
-            val firmwareDir = File(context.filesDir, "firmware").apply { mkdirs() }
-            val bundledCode = File(targetDir, "edk2-x86_64-code.fd")
-            val destCode = File(firmwareDir, "OVMF_CODE.fd")
-            if (bundledCode.isFile && bundledCode.length() > 65536 && (!destCode.exists() || destCode.length() <= 65536)) {
-                bundledCode.copyTo(destCode, overwrite = true)
+                // If APK bundled EDK2 UEFI firmware, seed firmware/OVMF_CODE.fd & OVMF_VARS.fd offline
+                val firmwareDir = File(context.filesDir, "firmware").apply { mkdirs() }
+                val bundledCode = File(targetDir, "edk2-x86_64-code.fd")
+                val destCode = File(firmwareDir, "OVMF_CODE.fd")
+                if (bundledCode.isFile && bundledCode.length() > 65536 && (!destCode.exists() || destCode.length() <= 65536)) {
+                    bundledCode.copyTo(destCode, overwrite = true)
+                }
+                val bundledVars = File(targetDir, "edk2-i386-vars.fd")
+                val destVars = File(firmwareDir, "OVMF_VARS.fd")
+                if (bundledVars.isFile && bundledVars.length() > 0 && (!destVars.exists() || destVars.length() == 0L)) {
+                    bundledVars.copyTo(destVars, overwrite = true)
+                }
             }
-            val bundledVars = File(targetDir, "edk2-i386-vars.fd")
-            val destVars = File(firmwareDir, "OVMF_VARS.fd")
-            if (bundledVars.isFile && bundledVars.length() > 0 && (!destVars.exists() || destVars.length() == 0L)) {
-                bundledVars.copyTo(destVars, overwrite = true)
-            }
+            bundledAssetsExtracted = true
         }
     }
 

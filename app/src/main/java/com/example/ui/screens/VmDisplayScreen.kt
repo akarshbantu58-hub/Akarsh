@@ -340,9 +340,12 @@ fun VmDisplayScreen(
                             }
                         },
                 ) {
+                    if (framebuffer.isRecycled || framebuffer.width <= 0 || framebuffer.height <= 0 || size.width <= 0f || size.height <= 0f) {
+                        return@Canvas
+                    }
                     val scale = min(size.width / framebuffer.width, size.height / framebuffer.height)
-                    val dstW = (framebuffer.width * scale).roundToInt()
-                    val dstH = (framebuffer.height * scale).roundToInt()
+                    val dstW = (framebuffer.width * scale).roundToInt().coerceAtLeast(1)
+                    val dstH = (framebuffer.height * scale).roundToInt().coerceAtLeast(1)
                     val dstX = ((size.width - dstW) / 2f).roundToInt()
                     val dstY = ((size.height - dstH) / 2f).roundToInt()
 

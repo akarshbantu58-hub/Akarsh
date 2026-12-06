@@ -14,6 +14,7 @@ import com.example.qemu.QemuRuntimeManager
 import com.example.qemu.VirtualDiskManager
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -49,6 +50,8 @@ class WinDroidApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        installUncaughtExceptionLogger()
+
         if (FirebaseApp.getApps(this).isEmpty()) {
             runCatching { FirebaseApp.initializeApp(this) }
         }
@@ -68,29 +71,74 @@ class WinDroidApplication : Application() {
         onlineInstaller = QemuOnlineInstaller(this).also { it.refreshLocalInstallStatus() }
         notificationManager = WinDroidNotificationManager(this).also { it.ensureChannelsCreated() }
 
-        installUncaughtExceptionLogger()
+        importPendingFallbackCrashIfAny()
+    }
+
+    private fun importPendingFallbackCrashIfAny() {
+        runCatching {
+            val crashFile = java.io.File(filesDir, FALLBACK_CRASH_FILE)
+            if (crashFile.isFile && crashFile.length() > 0L) {
+                val text = crashFile.readText(Charsets.UTF_8)
+                crashFile.delete()
+                val hw = runCatching { hardwareInspector.inspect() }.getOrNull()
+                val report = CrashReporter.createReport(
+                    title = "Previous Startup Crash Recovered",
+                    errorMessage = text.take(2000),
+                    exceptionType = "RecoveredStartupCrash",
+                    hardware = hw,
+                    vmConfig = null,
+                    qemuLogs = "",
+                )
+                kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                    runCatching { repository.saveCrashReport(report) }
+                }
+            }
+        }
     }
 
     private fun installUncaughtExceptionLogger() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             runCatching {
-                val hw = runCatching { hardwareInspector.inspect() }.getOrNull()
-                val report = CrashReporter.createReport(
-                    title = "Uncaught Exception on ${thread.name}",
-                    errorMessage = throwable.message ?: throwable.stackTraceToString().take(1200),
-                    exceptionType = throwable.javaClass.name,
-                    hardware = hw,
-                    vmConfig = null,
-                    qemuLogs = qemuManager.getLogsSnapshot(),
-                )
-                runBlocking(Dispatchers.IO) {
-                    withTimeoutOrNull(1200L) {
-                        repository.saveCrashReport(report)
+                val stackSummary = throwable.stackTraceToString().take(2000)
+                runCatching {
+                    java.io.File(filesDir, FALLBACK_CRASH_FILE).writeText(
+                        "Thread: ${thread.name}\nType: ${throwable.javaClass.name}\n$stackSummary",
+                        Charsets.UTF_8,
+                    )
+                }
+                if (::repository.isInitialized) {
+                    val hw = if (::hardwareInspector.isInitialized) {
+                        runCatching { hardwareInspector.inspect() }.getOrNull()
+                    } else {
+                        null
+                    }
+                    val logs = if (::qemuManager.isInitialized) {
+                        runCatching { qemuManager.getLogsSnapshot() }.getOrDefault("")
+                    } else {
+                        ""
+                    }
+                    val report = CrashReporter.createReport(
+                        title = "Uncaught Exception on ${thread.name}",
+                        errorMessage = throwable.message ?: stackSummary,
+                        exceptionType = throwable.javaClass.name,
+                        hardware = hw,
+                        vmConfig = null,
+                        qemuLogs = logs,
+                    )
+                    runBlocking(Dispatchers.IO) {
+                        withTimeoutOrNull(1200L) {
+                            repository.saveCrashReport(report)
+                            java.io.File(filesDir, FALLBACK_CRASH_FILE).delete()
+                        }
                     }
                 }
             }
             previous?.uncaughtException(thread, throwable)
         }
+    }
+
+    companion object {
+        private const val FALLBACK_CRASH_FILE = "last_uncaught_crash.txt"
     }
 }
