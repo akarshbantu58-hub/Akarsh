@@ -26,6 +26,8 @@ data class UserSettings(
     val keyboardOpacity: Float = 0.92f,
     val keyboardScale: Float = 1.0f,
     val autoLandscapeDisplay: Boolean = true,
+    val firstRunSetupPrompted: Boolean = false,
+    val qemuFirmwareVersion: String = "",
 )
 
 class AppPreferences(private val context: Context) {
@@ -37,6 +39,8 @@ class AppPreferences(private val context: Context) {
         val KEYBOARD_OPACITY = floatPreferencesKey("keyboard_opacity")
         val KEYBOARD_SCALE = floatPreferencesKey("keyboard_scale")
         val AUTO_LANDSCAPE = booleanPreferencesKey("auto_landscape_display")
+        val FIRST_RUN_SETUP_PROMPTED = booleanPreferencesKey("first_run_setup_prompted")
+        val QEMU_FIRMWARE_VERSION = stringPreferencesKey("qemu_firmware_version")
     }
 
     val settingsFlow: Flow<UserSettings> = context.winDroidDataStore.data
@@ -55,6 +59,8 @@ class AppPreferences(private val context: Context) {
                 keyboardOpacity = (prefs[Keys.KEYBOARD_OPACITY] ?: 0.92f).coerceIn(0.45f, 1.0f),
                 keyboardScale = (prefs[Keys.KEYBOARD_SCALE] ?: 1.0f).coerceIn(0.75f, 1.25f),
                 autoLandscapeDisplay = prefs[Keys.AUTO_LANDSCAPE] ?: true,
+                firstRunSetupPrompted = prefs[Keys.FIRST_RUN_SETUP_PROMPTED] ?: false,
+                qemuFirmwareVersion = prefs[Keys.QEMU_FIRMWARE_VERSION] ?: "",
             )
         }
 
@@ -80,5 +86,13 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setAutoLandscapeDisplay(enabled: Boolean) {
         context.winDroidDataStore.edit { it[Keys.AUTO_LANDSCAPE] = enabled }
+    }
+
+    suspend fun setFirstRunSetupPrompted(prompted: Boolean) {
+        context.winDroidDataStore.edit { it[Keys.FIRST_RUN_SETUP_PROMPTED] = prompted }
+    }
+
+    suspend fun setQemuFirmwareVersion(version: String) {
+        context.winDroidDataStore.edit { it[Keys.QEMU_FIRMWARE_VERSION] = version }
     }
 }

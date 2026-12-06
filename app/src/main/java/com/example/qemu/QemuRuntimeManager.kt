@@ -158,12 +158,14 @@ class QemuRuntimeManager(private val context: Context) {
             val binaryPath = runtime.qemuBinaryPath
                 ?: File(runtime.nativeLibDir, "libqemu_system_x86_64.so").absolutePath
 
+            val biosDir = File(context.filesDir, "qemu-data").takeIf { it.exists() && it.isDirectory }?.absolutePath
             val launchSpec = QemuCommandBuilder.build(
                 binaryPath = binaryPath,
                 config = config,
                 isoResolvedPath = resolvedIsoPath,
                 ovmfCodePath = runtime.ovmfCodePath,
                 ovmfVarsPath = ovmfVarsPath,
+                biosDataDir = biosDir,
                 isAudioBackendAvailable = true,
             )
 

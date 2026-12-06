@@ -9,10 +9,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
@@ -23,7 +28,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import com.example.model.MouseInputMode
+import com.example.qemu.OnlineInstallStage
 import com.example.viewmodel.WinDroidUiState
 import kotlin.math.roundToInt
 
@@ -37,9 +45,12 @@ fun SettingsDialog(
     onKeyboardScaleChange: (Float) -> Unit,
     onKeyboardOpacityChange: (Float) -> Unit,
     onImportUefiFirmware: () -> Unit,
+    onOpenOnlineSetup: () -> Unit,
+    onSignOut: () -> Unit,
 ) {
     val settings = uiState.settings
     val hw = uiState.hardware
+    val onlineDone = uiState.onlineInstallState.stage == OnlineInstallStage.COMPLETED
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -51,6 +62,42 @@ fun SettingsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                // Firebase Account Section
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Firebase Cloud Account", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = buildString {
+                            append(uiState.userDisplayName.ifBlank { "Google Account" })
+                            if (uiState.userEmail.isNotBlank()) {
+                                append(" • ")
+                                append(uiState.userEmail)
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onSignOut()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_sign_out_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Sign Out")
+                    }
+                }
+
+                HorizontalDivider()
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -130,18 +177,34 @@ fun SettingsDialog(
 
                 HorizontalDivider()
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("UEFI Firmware (OVMF_CODE.fd)", style = MaterialTheme.typography.titleSmall)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("QEMU UEFI & BIOS Firmware", style = MaterialTheme.typography.titleSmall)
                     val hasUefi = uiState.engineState?.runtimeStatus?.hasUefiFirmware == true
                     Text(
-                        text = if (hasUefi) {
+                        text = if (onlineDone) {
+                            "Online UEFI OVMF & PC-BIOS ROM pack (${uiState.onlineInstallState.installedVersion}) installed."
+                        } else if (hasUefi) {
                             "OVMF_CODE.fd is installed in private app storage."
                         } else {
-                            "Import an OVMF x86_64 UEFI firmware image (.fd) for Windows 11 GPT booting."
+                            "Download upstream OVMF UEFI & QEMU BIOS ROMs online or import a local .fd file."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    FilledTonalButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenOnlineSetup()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_online_qemu_setup_button"),
+                    ) {
+                        Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (onlineDone) "Verify / Re-download Firmware Online" else "Open Online QEMU Firmware Installer")
+                    }
                     OutlinedButton(
                         onClick = onImportUefiFirmware,
                         modifier = Modifier

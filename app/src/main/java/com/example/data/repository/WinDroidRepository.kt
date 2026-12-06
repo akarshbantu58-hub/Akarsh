@@ -104,4 +104,6 @@ class WinDroidRepository(
     suspend fun setKeyboardOpacity(opacity: Float) = preferences.setKeyboardOpacity(opacity)
     suspend fun setKeyboardScale(scale: Float) = preferences.setKeyboardScale(scale)
     suspend fun setAutoLandscapeDisplay(enabled: Boolean) = preferences.setAutoLandscapeDisplay(enabled)
+    suspend fun setFirstRunSetupPrompted(prompted: Boolean) = preferences.setFirstRunSetupPrompted(prompted)
+    suspend fun setQemuFirmwareVersion(version: String) = preferences.setQemuFirmwareVersion(version)
 }

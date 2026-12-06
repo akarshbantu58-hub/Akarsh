@@ -121,6 +121,25 @@ class QemuEngineUnitTest {
     }
 
     @Test
+    fun `QemuCommandBuilder includes -L biosDataDir when online firmware pack is installed`() {
+        val cfg = VmConfig(
+            name = "Win11 Online Firmware",
+            cpuCores = 2,
+            ramMb = 1536,
+            diskPath = "/data/files/disks/win11.qcow2",
+        )
+        val spec = QemuCommandBuilder.build(
+            binaryPath = "/data/app/lib/arm64/libqemu_system_x86_64.so",
+            config = cfg,
+            isoResolvedPath = null,
+            ovmfCodePath = "/data/files/firmware/OVMF_CODE.fd",
+            ovmfVarsPath = "/data/files/firmware/OVMF_VARS_vm_1.fd",
+            biosDataDir = "/data/files/qemu-data",
+        )
+        assertTrue(spec.commandPreview.contains("-L /data/files/qemu-data"))
+    }
+
+    @Test
     fun `VirtualDiskManager writes valid QCOW2 v3 sparse header`() {
         val file = File(tempFolder.root, "test_sparse.qcow2")
         val targetBytes = 24L * 1024L * 1024L * 1024L

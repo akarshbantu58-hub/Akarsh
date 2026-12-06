@@ -21,10 +21,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
@@ -54,8 +58,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.firebase.CloudVmProfile
 import com.example.model.VmActivityItem
 import com.example.model.VmStatus
+import com.example.qemu.OnlineInstallStage
 import com.example.ui.components.FluentMicaCard
 import com.example.ui.components.HardwareMetricBar
 import com.example.ui.components.VmStatusPill
@@ -78,6 +84,8 @@ fun HomeScreen(
     onOpenSettings: () -> Unit,
     onOpenDisplay: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenOnlineSetup: () -> Unit,
+    onRestoreCloudProfile: (CloudVmProfile) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val status = uiState.engineState?.status ?: VmStatus.STOPPED
@@ -324,6 +332,16 @@ fun HomeScreen(
                     Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.action_settings), modifier = Modifier.size(18.dp))
                 }
             }
+        }
+
+        // Firebase Cloud Sync & Online QEMU Firmware Setup Card
+        item {
+            CloudAndOnlineSetupCard(
+                uiState = uiState,
+                onOpenOnlineSetup = onOpenOnlineSetup,
+                onRestoreCloudProfile = onRestoreCloudProfile,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         // Honest Device & ARM64 TCG Emulation Limitations Banner (especially for 4 GB Tab A9)
@@ -660,3 +678,151 @@ private fun ActivityRowCard(activity: VmActivityItem) {
         }
     }
 }
+
+@Composable
+private fun CloudAndOnlineSetupCard(
+    uiState: WinDroidUiState,
+    onOpenOnlineSetup: () -> Unit,
+    onRestoreCloudProfile: (CloudVmProfile) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val installState = uiState.onlineInstallState
+    val isFirmwareReady = installState.stage == OnlineInstallStage.COMPLETED
+    val latestCloudProfile = uiState.cloudProfiles.firstOrNull()
+
+    FluentMicaCard(
+        modifier = modifier,
+        borderColor = if (isFirmwareReady) {
+            StatusRunningColor.copy(alpha = 0.35f)
+        } else {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+        },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CloudDone,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = "Firebase Cloud & Online QEMU Setup",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (isFirmwareReady) {
+                    StatusRunningColor.copy(alpha = 0.16f)
+                } else {
+                    StatusPausedColor.copy(alpha = 0.18f)
+                },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (isFirmwareReady) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = StatusRunningColor,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                    Text(
+                        text = if (isFirmwareReady) "Verified" else "Setup Ready",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isFirmwareReady) StatusRunningColor else StatusPausedColor,
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Text(
+            text = buildString {
+                append("Signed in as ")
+                append(uiState.userDisplayName.ifBlank { "Google Account" })
+                append(" • ")
+                append(uiState.cloudProfiles.size)
+                append(" cloud VM profile")
+                if (uiState.cloudProfiles.size != 1) append("s")
+                append(" • ")
+                append(uiState.cloudCrashCount)
+                append(" synced diagnostic log")
+                if (uiState.cloudCrashCount != 1) append("s")
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        if (!uiState.cloudSyncError.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Cloud sync notice: ${uiState.cloudSyncError}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = installState.statusDetail,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FilledTonalButton(
+                onClick = onOpenOnlineSetup,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("home_online_qemu_setup_button"),
+                shape = MaterialTheme.shapes.medium,
+            ) {
+                Icon(
+                    imageVector = if (isFirmwareReady) Icons.Filled.CheckCircle else Icons.Filled.CloudDownload,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isFirmwareReady) "QEMU Firmware Verified" else "Install QEMU Firmware Online",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (latestCloudProfile != null) {
+                OutlinedButton(
+                    onClick = { onRestoreCloudProfile(latestCloudProfile) },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("home_restore_cloud_profile_button"),
+                    shape = MaterialTheme.shapes.medium,
+                ) {
+                    Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Restore")
+                }
+            }
+        }
+    }
+}
+

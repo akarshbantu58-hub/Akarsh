@@ -5,8 +5,10 @@ import com.example.data.local.AppPreferences
 import com.example.data.local.WinDroidDatabase
 import com.example.data.repository.WinDroidRepository
 import com.example.diagnostics.CrashReporter
+import com.example.firebase.FirestoreCloudRepository
 import com.example.qemu.HostHardwareInspector
 import com.example.qemu.IsoInspector
+import com.example.qemu.QemuOnlineInstaller
 import com.example.qemu.QemuRuntimeManager
 import com.example.qemu.VirtualDiskManager
 import kotlinx.coroutines.runBlocking
@@ -27,6 +29,11 @@ class WinDroidApplication : Application() {
         private set
     lateinit var qemuManager: QemuRuntimeManager
         private set
+    lateinit var onlineInstaller: QemuOnlineInstaller
+        private set
+    val cloudRepository: FirestoreCloudRepository by lazy {
+        FirestoreCloudRepository(this)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -43,6 +50,7 @@ class WinDroidApplication : Application() {
         isoInspector = IsoInspector(this)
         diskManager = VirtualDiskManager(this)
         qemuManager = QemuRuntimeManager(this)
+        onlineInstaller = QemuOnlineInstaller(this).also { it.refreshLocalInstallStatus() }
 
         installUncaughtExceptionLogger()
     }

@@ -1,0 +1,261 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Per-user WinDroid 11 preferences and first-run QEMU firmware setup status.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name shown in account bar."
+        },
+        "darkMode": {
+          "type": "boolean",
+          "description": "Whether Fluent Dark Mode is enabled."
+        },
+        "mouseInputMode": {
+          "type": "string",
+          "enum": ["DIRECT_TOUCH", "TOUCHPAD"],
+          "description": "Preferred virtual mouse input mode."
+        },
+        "qemuFirmwareInstalled": {
+          "type": "boolean",
+          "description": "Whether online UEFI/BIOS QEMU firmware pack has been installed."
+        },
+        "qemuFirmwareVersion": {
+          "type": "string",
+          "description": "Installed QEMU firmware bundle version tag."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on updates."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "darkMode",
+        "mouseInputMode",
+        "qemuFirmwareInstalled",
+        "qemuFirmwareVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudVmProfile": {
+      "title": "Cloud VM Profile",
+      "description": "Cloud-synced QEMU x86_64 virtual machine hardware profile (excludes local file paths and SAF URIs).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the owner."
+        },
+        "name": {
+          "type": "string",
+          "description": "Virtual machine profile name."
+        },
+        "cpuCores": {
+          "type": "integer",
+          "description": "Allocated virtual CPU core count (1-16)."
+        },
+        "ramMb": {
+          "type": "integer",
+          "description": "Allocated virtual RAM in megabytes (512-8192)."
+        },
+        "diskSizeGb": {
+          "type": "integer",
+          "description": "Virtual disk capacity in gigabytes (4-256)."
+        },
+        "diskFormat": {
+          "type": "string",
+          "enum": ["qcow2", "raw"],
+          "description": "Virtual disk image format."
+        },
+        "bootDevice": {
+          "type": "string",
+          "enum": ["CDROM_FIRST", "DISK_FIRST", "BOOT_MENU"],
+          "description": "QEMU boot priority mode."
+        },
+        "firmware": {
+          "type": "string",
+          "enum": ["UEFI", "BIOS"],
+          "description": "Virtual machine system firmware."
+        },
+        "resolution": {
+          "type": "string",
+          "enum": ["R800X600", "R1024X768", "R1280X720", "R1340X800", "R1280X800"],
+          "description": "Target display resolution preset."
+        },
+        "graphics": {
+          "type": "string",
+          "enum": ["STD_VGA", "VIRTIO_GPU", "RAMFB", "QXL"],
+          "description": "Virtual graphics adapter."
+        },
+        "audioAdapter": {
+          "type": "string",
+          "enum": ["NONE", "INTEL_HDA", "AC97", "SB16"],
+          "description": "Virtual audio card setting."
+        },
+        "networkAdapter": {
+          "type": "string",
+          "enum": ["USER_E1000", "USER_VIRTIO", "DISABLED"],
+          "description": "Virtual network adapter setting."
+        },
+        "isoDisplayName": {
+          "type": "string",
+          "description": "Optional ISO filename metadata for display."
+        },
+        "isoSizeBytes": {
+          "type": "integer",
+          "description": "Optional ISO file size in bytes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on updates."
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "cpuCores",
+        "ramMb",
+        "diskSizeGb",
+        "diskFormat",
+        "bootDevice",
+        "firmware",
+        "resolution",
+        "graphics",
+        "audioAdapter",
+        "networkAdapter",
+        "isoSizeBytes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudCrashReport": {
+      "title": "Cloud Crash Report",
+      "description": "Redacted diagnostic and QEMU error report synced to user cloud history.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short diagnostic summary title."
+        },
+        "errorMessage": {
+          "type": "string",
+          "description": "Redacted error message."
+        },
+        "exceptionType": {
+          "type": "string",
+          "description": "Exception class or diagnostic category."
+        },
+        "appVersion": {
+          "type": "string",
+          "description": "Application version string."
+        },
+        "androidVersion": {
+          "type": "string",
+          "description": "Android OS version string."
+        },
+        "deviceModel": {
+          "type": "string",
+          "description": "Device manufacturer and model."
+        },
+        "vmConfigSummary": {
+          "type": "string",
+          "description": "Redacted summary of VM configuration."
+        },
+        "qemuLogs": {
+          "type": "string",
+          "description": "Redacted tail of QEMU stdout/stderr logs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "errorMessage",
+        "exceptionType",
+        "appVersion",
+        "androidVersion",
+        "deviceModel",
+        "vmConfigSummary",
+        "qemuLogs",
+        "createdAt"
+      ]
+    },
+    "CloudVmActivity": {
+      "title": "Cloud VM Activity",
+      "description": "Recent VM lifecycle and online setup activity log item.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the owner."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short event headline."
+        },
+        "detail": {
+          "type": "string",
+          "description": "Event detail text."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["STOPPED", "STARTING", "RUNNING", "PAUSED", "ERROR"],
+          "description": "VM status associated with the event."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        }
+      },
+      "required": ["userId", "title", "detail", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user settings and online QEMU firmware setup state."
+    },
+    "/users/{userId}/vm_profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/CloudVmProfile" },
+      "description": "Cloud-synced virtual machine configurations owned by the signed-in user."
+    },
+    "/users/{userId}/crash_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/CloudCrashReport" },
+      "description": "Redacted crash and QEMU boot diagnostics owned by the signed-in user."
+    },
+    "/users/{userId}/vm_activity/{activityId}": {
+      "schema": { "$ref": "#/entities/CloudVmActivity" },
+      "description": "Recent virtual machine activity timeline owned by the signed-in user."
+    }
+  }
+}

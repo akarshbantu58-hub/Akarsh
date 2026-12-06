@@ -35,11 +35,16 @@ object QemuCommandBuilder {
         isoResolvedPath: String?,
         ovmfCodePath: String?,
         ovmfVarsPath: String?,
+        biosDataDir: String? = null,
         isAudioBackendAvailable: Boolean = true,
         vncDisplayIndex: Int = DEFAULT_VNC_DISPLAY_INDEX,
         qmpPort: Int = DEFAULT_QMP_PORT,
     ): QemuLaunchSpec {
         val args = mutableListOf<String>()
+
+        if (!biosDataDir.isNullOrBlank()) {
+            args += listOf("-L", biosDataDir)
+        }
 
         // Machine type & TCG acceleration (x86_64 guest on ARM64 host)
         val machineType = if (config.firmware == FirmwareType.UEFI) "q35" else "pc"
