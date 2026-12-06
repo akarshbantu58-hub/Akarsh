@@ -76,6 +76,8 @@ import com.example.model.VmStatus
 import com.example.qemu.PcKeyMapper
 import com.example.qemu.PcKeySpec
 import com.example.ui.components.FloatingMouseControlPanel
+import com.example.ui.components.FluentMicaCard
+import com.example.ui.components.LiquidGlassProgressBar
 import com.example.ui.components.VirtualPcKeyboardOverlay
 import com.example.ui.components.VmStatusPill
 import com.example.ui.components.formatUptime
@@ -165,8 +167,8 @@ fun VmDisplayScreen(
         // VM Control Bar (hidden in fullscreen until toggled back via floating button)
         AnimatedVisibility(visible = !isFullscreen) {
             Surface(
-                color = Color(0xFF0F1724),
-                border = BorderStroke(0.5.dp, Color(0xFF24344D)),
+                color = Color(0xCC0E1626),
+                border = BorderStroke(0.75.dp, Color(0x38FFFFFF)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
@@ -517,22 +519,16 @@ private fun VmHonestStagePanel(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = Color(0xFF101826),
-            border = BorderStroke(
-                width = 1.dp,
-                color = when (status) {
-                    VmStatus.ERROR -> StatusErrorColor.copy(alpha = 0.6f)
-                    VmStatus.STARTING -> Color(0xFF4CC2FF).copy(alpha = 0.6f)
-                    else -> Color(0xFF263852)
-                },
-            ),
+        FluentMicaCard(
+            borderColor = when (status) {
+                VmStatus.ERROR -> StatusErrorColor.copy(alpha = 0.65f)
+                VmStatus.STARTING -> Color(0xFF5AC8FA).copy(alpha = 0.72f)
+                else -> Color(0x45FFFFFF)
+            },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -541,7 +537,7 @@ private fun VmHonestStagePanel(
                     Icon(
                         imageVector = if (status == VmStatus.ERROR) Icons.Filled.WarningAmber else Icons.Filled.Terminal,
                         contentDescription = null,
-                        tint = if (status == VmStatus.ERROR) StatusErrorColor else Color(0xFF4CC2FF),
+                        tint = if (status == VmStatus.ERROR) StatusErrorColor else Color(0xFF5AC8FA),
                     )
                     Column {
                         Text(
@@ -564,11 +560,35 @@ private fun VmHonestStagePanel(
                     }
                 }
 
+                // Live VM Boot / Framebuffer Connection Progress Bar
+                if (status == VmStatus.STARTING || status == VmStatus.RUNNING) {
+                    LiquidGlassProgressBar(
+                        progress = 0f,
+                        indeterminate = true,
+                        label = if (status == VmStatus.STARTING) {
+                            "Booting QEMU x86_64 Virtual Machine..."
+                        } else {
+                            "Waiting for RFB 3.8 Framebuffer Stream..."
+                        },
+                        height = 9.dp,
+                        modifier = Modifier.testTag("vm_boot_progress_bar"),
+                    )
+                } else {
+                    val hostTotalRam = (uiState.hardware?.totalRamMb ?: 4096).coerceAtLeast(1024)
+                    val ramShare = (uiState.activeConfig.ramMb.toFloat() / hostTotalRam.toFloat()).coerceIn(0f, 1f)
+                    LiquidGlassProgressBar(
+                        progress = ramShare,
+                        label = "Configured VM Memory Allocation",
+                        valueText = "${uiState.activeConfig.ramMb} MB / $hostTotalRam MB",
+                        height = 8.dp,
+                    )
+                }
+
                 if (!engine?.lastError.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF2A1219),
-                        border = BorderStroke(1.dp, StatusErrorColor.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0xAA2A1219),
+                        border = BorderStroke(1.dp, StatusErrorColor.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(

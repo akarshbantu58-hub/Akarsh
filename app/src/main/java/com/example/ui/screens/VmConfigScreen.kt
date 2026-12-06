@@ -65,6 +65,7 @@ import com.example.model.VirtualDiskInfo
 import com.example.model.VmConfig
 import com.example.qemu.VmConfigValidator
 import com.example.ui.components.FluentMicaCard
+import com.example.ui.components.LiquidGlassProgressBar
 import com.example.ui.components.formatBytes
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.StatusErrorColor
@@ -228,8 +229,13 @@ fun VmConfigScreen(
                     steps = (maxHostCores - 2).coerceAtLeast(0),
                     modifier = Modifier.testTag("cpu_cores_slider"),
                 )
+                LiquidGlassProgressBar(
+                    progress = draft.cpuCores.toFloat() / maxHostCores.toFloat(),
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    height = 7.dp,
+                )
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(14.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -252,6 +258,12 @@ fun VmConfigScreen(
                     valueRange = 512f..maxSafeRam.toFloat().coerceAtLeast(1024f),
                     modifier = Modifier.testTag("ram_allocation_slider"),
                 )
+                LiquidGlassProgressBar(
+                    progress = (draft.ramMb.toFloat() / maxSafeRam.toFloat()).coerceIn(0f, 1f),
+                    accentColor = if (draft.ramMb > (maxSafeRam * 0.85f)) StatusPausedColor else StatusRunningColor,
+                    height = 7.dp,
+                )
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = "Safe ceiling automatically reserves memory for Android 16 and QEMU TCG translation buffers.",
                     style = MaterialTheme.typography.bodySmall,
@@ -288,6 +300,16 @@ fun VmConfigScreen(
                 }
 
                 Spacer(Modifier.height(10.dp))
+
+                if (uiState.isCreatingDisk) {
+                    LiquidGlassProgressBar(
+                        progress = 0f,
+                        indeterminate = true,
+                        label = "Allocating sparse virtual disk image...",
+                        height = 8.dp,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
 
                 if (uiState.virtualDisks.isEmpty()) {
                     Text(

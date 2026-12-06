@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudDone
@@ -53,7 +55,10 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.firebase.attemptAutoSignIn
 import com.example.firebase.onGoogleSignInClicked
+import com.example.ui.components.CreatorInstagramBadge
 import com.example.ui.components.FluentMicaCard
+import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.LiquidGlassProgressBar
 import com.example.ui.components.WinDroidLogoBadge
 import com.example.ui.theme.StatusErrorColor
 
@@ -87,16 +92,16 @@ fun AuthScreen(
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(0xFF0A0F18)),
+        modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
+        LiquidGlassBackdrop()
+
         Image(
             painter = painterResource(id = R.drawable.img_fluent_bloom_1796530519943),
             contentDescription = stringResource(R.string.cd_fluent_backdrop),
             contentScale = ContentScale.Crop,
-            alpha = 0.42f,
+            alpha = 0.28f,
             modifier = Modifier.fillMaxSize(),
         )
         Box(
@@ -105,9 +110,9 @@ fun AuthScreen(
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0xCC0A0F18),
-                            Color(0xEB0A0F18),
-                            Color(0xF50A0F18),
+                            Color(0x99060911),
+                            Color(0xCC070C17),
+                            Color(0xE6050810),
                         ),
                     ),
                 ),
@@ -119,11 +124,11 @@ fun AuthScreen(
                 .widthIn(max = 460.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(24.dp),
+                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 84.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            WinDroidLogoBadge(size = 76.dp)
+            WinDroidLogoBadge(size = 80.dp)
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -144,8 +149,7 @@ fun AuthScreen(
 
             FluentMicaCard(
                 modifier = Modifier.fillMaxWidth(),
-                containerColor = Color(0xD9111824),
-                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     AuthFeatureRow(
@@ -163,6 +167,21 @@ fun AuthScreen(
                         title = "Zero-Trust User Isolation",
                         subtitle = "Your VM profiles and diagnostic reports are scoped strictly to your Google account. Local ISOs stay private on-device.",
                     )
+
+                    AnimatedVisibility(visible = isCheckingSession || isLoading) {
+                        Column(modifier = Modifier.padding(top = 4.dp)) {
+                            LiquidGlassProgressBar(
+                                progress = 0f,
+                                indeterminate = true,
+                                label = if (isCheckingSession) {
+                                    "Verifying Google session..."
+                                } else {
+                                    "Authenticating with Firebase..."
+                                },
+                                height = 8.dp,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -182,7 +201,7 @@ fun AuthScreen(
                 }
             }
 
-            // Visible interactive Google Sign-In button using GetSignInWithGoogleOption
+            // Visible interactive Google Sign-In pill button using GetSignInWithGoogleOption
             Button(
                 onClick = {
                     errorMessage = null
@@ -209,7 +228,7 @@ fun AuthScreen(
                     .fillMaxWidth()
                     .height(54.dp)
                     .testTag("google_sign_in_button"),
-                shape = MaterialTheme.shapes.medium,
+                shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -233,6 +252,16 @@ fun AuthScreen(
                 }
             }
         }
+
+        // Corner Creator + Instagram Badge
+        CreatorInstagramBadge(
+            showCreatedByPrefix = true,
+            compact = true,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .safeDrawingPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        )
     }
 }
 

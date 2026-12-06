@@ -84,33 +84,22 @@ fun QemuOnlineSetupDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                LinearProgressIndicator(
-                    progress = { installState.overallProgress.coerceIn(0f, 1f) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(CircleShape),
-                    strokeCap = StrokeCap.Round,
+                com.example.ui.components.LiquidGlassProgressBar(
+                    progress = installState.overallProgress.coerceIn(0f, 1f),
+                    label = if (installState.currentAssetName.isNotBlank() && isBusy) {
+                        installState.currentAssetName
+                    } else {
+                        "${installState.completedCount}/${installState.totalCount.coerceAtLeast(assets.size)} components"
+                    },
+                    valueText = if (installState.downloadedBytes > 0L) {
+                        "${(installState.overallProgress.coerceIn(0f, 1f) * 100).toInt()}% • ${formatBytes(installState.downloadedBytes)}"
+                    } else {
+                        "${(installState.overallProgress.coerceIn(0f, 1f) * 100).toInt()}%"
+                    },
+                    accentColor = if (isDone) StatusRunningColor else MaterialTheme.colorScheme.primary,
+                    height = 10.dp,
+                    modifier = Modifier.testTag("online_qemu_progress_bar"),
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "${installState.completedCount}/${installState.totalCount.coerceAtLeast(assets.size)} components",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = JetBrainsMonoFamily,
-                    )
-                    if (installState.downloadedBytes > 0L) {
-                        Text(
-                            text = formatBytes(installState.downloadedBytes),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = JetBrainsMonoFamily,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
 
                 if (!installState.errorMessage.isNullOrBlank()) {
                     Surface(

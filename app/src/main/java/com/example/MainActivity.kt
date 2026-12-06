@@ -9,6 +9,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -27,8 +32,6 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -63,11 +66,14 @@ import com.example.firebase.authStateFlow
 import com.example.firebase.signOutUser
 import com.example.model.MouseInputMode
 import com.example.qemu.OnlineInstallStage
+import com.example.ui.components.LiquidGlassBackdrop
+import com.example.ui.components.LiquidGlassNavigationBar
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DiagnosticsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.QemuOnlineSetupDialog
 import com.example.ui.screens.SettingsDialog
+import com.example.ui.screens.StartupBootScreen
 import com.example.ui.screens.VmConfigScreen
 import com.example.ui.screens.VmDisplayScreen
 import com.example.ui.theme.WinDroidTheme
@@ -100,51 +106,66 @@ class MainActivity : ComponentActivity() {
         val app = application as WinDroidApplication
 
         setContent {
+            var showBootSplash by rememberSaveable { mutableStateOf(true) }
             val authFlow = remember { Firebase.auth.authStateFlow() }
             val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
 
-            if (currentUser == null) {
-                WinDroidTheme(darkTheme = true) {
-                    AuthScreen(onAuthSuccess = {})
-                }
-            } else {
-                val user = currentUser!!
-                key(user.uid) {
-                    AuthenticatedWorkstation(
-                        app = app,
-                        userId = user.uid,
-                        userDisplayName = user.displayName.orEmpty(),
-                        userEmail = user.email.orEmpty(),
-                        onUpdateSystemBars = { dark ->
-                            enableEdgeToEdge(
-                                statusBarStyle = if (dark) {
-                                    SystemBarStyle.dark(Color.Transparent.toArgb())
+            AnimatedContent(
+                targetState = showBootSplash,
+                transitionSpec = {
+                    fadeIn(tween(420)) togetherWith fadeOut(tween(360))
+                },
+                label = "boot_to_app_transition",
+            ) { isBooting ->
+                if (isBooting) {
+                    WinDroidTheme(darkTheme = true) {
+                        StartupBootScreen(
+                            onBootFinished = { showBootSplash = false },
+                        )
+                    }
+                } else if (currentUser == null) {
+                    WinDroidTheme(darkTheme = true) {
+                        AuthScreen(onAuthSuccess = {})
+                    }
+                } else {
+                    val user = currentUser!!
+                    key(user.uid) {
+                        AuthenticatedWorkstation(
+                            app = app,
+                            userId = user.uid,
+                            userDisplayName = user.displayName.orEmpty(),
+                            userEmail = user.email.orEmpty(),
+                            onUpdateSystemBars = { dark ->
+                                enableEdgeToEdge(
+                                    statusBarStyle = if (dark) {
+                                        SystemBarStyle.dark(Color.Transparent.toArgb())
+                                    } else {
+                                        SystemBarStyle.light(Color.Transparent.toArgb(), Color.Transparent.toArgb())
+                                    },
+                                    navigationBarStyle = if (dark) {
+                                        SystemBarStyle.dark(Color.Transparent.toArgb())
+                                    } else {
+                                        SystemBarStyle.light(Color.Transparent.toArgb(), Color.Transparent.toArgb())
+                                    },
+                                )
+                            },
+                            onUpdateDisplayChrome = { hideSystemBars, forceLandscape ->
+                                val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+                                insetsController.systemBarsBehavior =
+                                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                                if (hideSystemBars) {
+                                    insetsController.hide(WindowInsetsCompat.Type.systemBars())
                                 } else {
-                                    SystemBarStyle.light(Color.Transparent.toArgb(), Color.Transparent.toArgb())
-                                },
-                                navigationBarStyle = if (dark) {
-                                    SystemBarStyle.dark(Color.Transparent.toArgb())
+                                    insetsController.show(WindowInsetsCompat.Type.systemBars())
+                                }
+                                requestedOrientation = if (forceLandscape) {
+                                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                                 } else {
-                                    SystemBarStyle.light(Color.Transparent.toArgb(), Color.Transparent.toArgb())
-                                },
-                            )
-                        },
-                        onUpdateDisplayChrome = { hideSystemBars, forceLandscape ->
-                            val insetsController = WindowCompat.getInsetsController(window, window.decorView)
-                            insetsController.systemBarsBehavior =
-                                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                            if (hideSystemBars) {
-                                insetsController.hide(WindowInsetsCompat.Type.systemBars())
-                            } else {
-                                insetsController.show(WindowInsetsCompat.Type.systemBars())
-                            }
-                            requestedOrientation = if (forceLandscape) {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                            }
-                        },
-                    )
+                                    ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -255,30 +276,20 @@ private fun AuthenticatedWorkstation(
             val isWideScreen = maxWidth >= 680.dp
             val hideChrome = currentDestination == WinDroidDestination.DISPLAY && isFullscreenDisplay
 
+            // Ambient Liquid Glass refractive backdrop behind transparent Scaffold
+            LiquidGlassBackdrop()
+
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
-                containerColor = MaterialTheme.colorScheme.background,
+                containerColor = Color.Transparent,
                 contentWindowInsets = if (hideChrome) WindowInsets(0, 0, 0, 0) else WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
                     if (!isWideScreen && !hideChrome) {
-                        NavigationBar {
-                            WinDroidDestination.entries.forEach { dest ->
-                                val selected = currentDestination == dest
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { currentDestination = dest },
-                                    icon = {
-                                        Icon(
-                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                            contentDescription = stringResource(dest.labelRes),
-                                        )
-                                    },
-                                    label = { Text(stringResource(dest.labelRes)) },
-                                    modifier = Modifier.testTag("nav_${dest.route}"),
-                                )
-                            }
-                        }
+                        LiquidGlassNavigationBar(
+                            currentDestination = currentDestination,
+                            onSelectDestination = { currentDestination = it },
+                        )
                     }
                 },
             ) { innerPadding ->
@@ -289,7 +300,7 @@ private fun AuthenticatedWorkstation(
                 ) {
                     if (isWideScreen && !hideChrome) {
                         NavigationRail(
-                            containerColor = MaterialTheme.colorScheme.surface,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
                         ) {
                             WinDroidDestination.entries.forEach { dest ->
                                 val selected = currentDestination == dest

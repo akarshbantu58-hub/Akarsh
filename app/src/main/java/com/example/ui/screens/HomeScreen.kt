@@ -62,8 +62,10 @@ import com.example.firebase.CloudVmProfile
 import com.example.model.VmActivityItem
 import com.example.model.VmStatus
 import com.example.qemu.OnlineInstallStage
+import com.example.ui.components.CreatorInstagramBadge
 import com.example.ui.components.FluentMicaCard
 import com.example.ui.components.HardwareMetricBar
+import com.example.ui.components.LiquidGlassProgressBar
 import com.example.ui.components.VmStatusPill
 import com.example.ui.components.WinDroidLogoBadge
 import com.example.ui.components.formatBytes
@@ -204,6 +206,32 @@ fun HomeScreen(
                             )
                         }
 
+                        // Workstation Readiness Progress Bar
+                        val hasDisk = uiState.virtualDisks.isNotEmpty() || config.diskPath.isNotBlank()
+                        val hasFirmware = uiState.engineState?.runtimeStatus?.hasUefiFirmware == true ||
+                            uiState.onlineInstallState.stage == OnlineInstallStage.COMPLETED
+                        val hasIsoReady = !config.isoUri.isNullOrBlank() && uiState.isoCurrentlyReadable
+                        val hasQemuEngine = uiState.engineState?.runtimeStatus?.isReadyForBoot == true
+                        val readyCount = listOf(hasDisk, hasFirmware, hasIsoReady, hasQemuEngine).count { it }
+
+                        LiquidGlassProgressBar(
+                            progress = readyCount / 4f,
+                            indeterminate = status == VmStatus.STARTING,
+                            label = if (status == VmStatus.STARTING) {
+                                "Booting QEMU x86_64..."
+                            } else {
+                                "Workstation Readiness"
+                            },
+                            valueText = if (status == VmStatus.STARTING) {
+                                "Starting"
+                            } else {
+                                "$readyCount/4 Ready"
+                            },
+                            accentColor = if (readyCount == 4) StatusRunningColor else MaterialTheme.colorScheme.primary,
+                            height = 9.dp,
+                            modifier = Modifier.testTag("home_readiness_progress_bar"),
+                        )
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -215,7 +243,7 @@ fun HomeScreen(
                                     .weight(1f)
                                     .height(50.dp)
                                     .testTag("boot_pc_button"),
-                                shape = MaterialTheme.shapes.medium,
+                                shape = CircleShape,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -242,7 +270,7 @@ fun HomeScreen(
                                 modifier = Modifier
                                     .height(50.dp)
                                     .testTag("home_vm_config_button"),
-                                shape = MaterialTheme.shapes.medium,
+                                shape = CircleShape,
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Tune,
@@ -415,6 +443,22 @@ fun HomeScreen(
                 ActivityRowCard(activity = activity)
             }
         }
+
+        // Corner Creator & Instagram Attribution Row
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CreatorInstagramBadge(
+                    showCreatedByPrefix = true,
+                    compact = true,
+                )
+            }
+        }
     }
 }
 
@@ -513,6 +557,16 @@ private fun SelectedIsoCard(
             )
         }
 
+        if (uiState.isImportingIso) {
+            Spacer(modifier = Modifier.height(10.dp))
+            LiquidGlassProgressBar(
+                progress = 0f,
+                indeterminate = true,
+                label = "Inspecting ISO-9660 / UDF Volume Header...",
+                height = 8.dp,
+            )
+        }
+
         Spacer(modifier = Modifier.height(12.dp))
         FilledTonalButton(
             onClick = onImportIso,
@@ -521,7 +575,7 @@ private fun SelectedIsoCard(
                 .fillMaxWidth()
                 .height(48.dp)
                 .testTag("iso_card_import_button"),
-            shape = MaterialTheme.shapes.medium,
+            shape = CircleShape,
         ) {
             Icon(Icons.Filled.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
@@ -776,11 +830,25 @@ private fun CloudAndOnlineSetupCard(
             )
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
             text = installState.statusDetail,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+        LiquidGlassProgressBar(
+            progress = installState.overallProgress,
+            label = "QEMU Firmware Pack (${installState.completedCount}/${installState.totalCount.coerceAtLeast(uiState.onlineFirmwareAssets.size)})",
+            valueText = if (installState.downloadedBytes > 0L) {
+                "${(installState.overallProgress.coerceIn(0f, 1f) * 100).toInt()}% • ${formatBytes(installState.downloadedBytes)}"
+            } else {
+                "${(installState.overallProgress.coerceIn(0f, 1f) * 100).toInt()}%"
+            },
+            accentColor = if (isFirmwareReady) StatusRunningColor else MaterialTheme.colorScheme.primary,
+            height = 9.dp,
+            modifier = Modifier.testTag("home_firmware_progress_bar"),
         )
 
         Spacer(modifier = Modifier.height(12.dp))
@@ -794,7 +862,7 @@ private fun CloudAndOnlineSetupCard(
                     .weight(1f)
                     .height(48.dp)
                     .testTag("home_online_qemu_setup_button"),
-                shape = MaterialTheme.shapes.medium,
+                shape = CircleShape,
             ) {
                 Icon(
                     imageVector = if (isFirmwareReady) Icons.Filled.CheckCircle else Icons.Filled.CloudDownload,

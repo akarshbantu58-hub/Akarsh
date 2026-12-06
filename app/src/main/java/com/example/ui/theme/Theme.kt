@@ -6,8 +6,12 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
+val LocalIsDarkLiquidTheme = staticCompositionLocalOf { true }
 
 private val FluentDarkColorScheme = darkColorScheme(
     primary = FluentAzurePrimary,
@@ -27,10 +31,10 @@ private val FluentDarkColorScheme = darkColorScheme(
     surfaceVariant = FluentDarkSurfaceVariant,
     onSurfaceVariant = FluentDarkOnSurfaceMuted,
     surfaceContainerLowest = FluentDarkBackground,
-    surfaceContainerLow = FluentDarkSurface,
-    surfaceContainer = FluentDarkSurfaceVariant,
-    surfaceContainerHigh = FluentDarkSurfaceElevated,
-    surfaceContainerHighest = Color(0xFF26354C),
+    surfaceContainerLow = Color(0xCC0E1524),
+    surfaceContainer = Color(0xB8141E30),
+    surfaceContainerHigh = Color(0xCC1B273D),
+    surfaceContainerHighest = Color(0xD924344F),
     outline = FluentDarkOutline,
     outlineVariant = FluentDarkOutlineSubtle,
     error = StatusErrorColor,
@@ -44,11 +48,11 @@ private val FluentLightColorScheme = lightColorScheme(
     onPrimary = FluentLightOnPrimary,
     primaryContainer = FluentLightPrimaryContainer,
     onPrimaryContainer = FluentLightOnPrimaryContainer,
-    secondary = Color(0xFF005A9E),
+    secondary = Color(0xFF0A84FF),
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFE3EEF8),
+    secondaryContainer = Color(0xDDE3EFFC),
     onSecondaryContainer = FluentLightOnSurface,
-    tertiary = Color(0xFF4B5CD6),
+    tertiary = Color(0xFF5E5CE6),
     onTertiary = Color.White,
     background = FluentLightBackground,
     onBackground = FluentLightOnSurface,
@@ -57,24 +61,25 @@ private val FluentLightColorScheme = lightColorScheme(
     surfaceVariant = FluentLightSurfaceVariant,
     onSurfaceVariant = FluentLightOnSurfaceMuted,
     surfaceContainerLowest = Color.White,
-    surfaceContainerLow = Color(0xFFF8FAFD),
-    surfaceContainer = Color(0xFFEEF3F9),
-    surfaceContainerHigh = Color(0xFFE4ECF5),
-    surfaceContainerHighest = Color(0xFFD9E4F0),
+    surfaceContainerLow = Color(0xCCF7FAFF),
+    surfaceContainer = Color(0xB8FFFFFF),
+    surfaceContainerHigh = Color(0xCCEDF4FC),
+    surfaceContainerHighest = Color(0xDDE1ECF8),
     outline = FluentLightOutline,
-    outlineVariant = Color(0xFFDCE5F0),
-    error = Color(0xFFC42B1C),
+    outlineVariant = Color(0x66FFFFFF),
+    error = Color(0xFFD70015),
     onError = Color.White,
     errorContainer = Color(0xFFFDE7E9),
     onErrorContainer = Color(0xFF5C0B05),
 )
 
+// Apple Liquid Glass smooth continuous-feel geometry
 val FluentShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp),
+    extraSmall = RoundedCornerShape(10.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(30.dp),
 )
 
 @Composable
@@ -83,10 +88,12 @@ fun WinDroidTheme(
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) FluentDarkColorScheme else FluentLightColorScheme
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = WinDroidTypography,
-        shapes = FluentShapes,
-        content = content,
-    )
+    CompositionLocalProvider(LocalIsDarkLiquidTheme provides darkTheme) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = WinDroidTypography,
+            shapes = FluentShapes,
+            content = content,
+        )
+    }
 }
