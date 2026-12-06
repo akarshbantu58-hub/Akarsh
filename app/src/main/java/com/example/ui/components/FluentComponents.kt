@@ -108,6 +108,7 @@ fun LiquidGlassBackdrop(
     )
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val bgGradient = if (isDark) {
             Brush.verticalGradient(
                 colors = listOf(
@@ -128,6 +129,7 @@ fun LiquidGlassBackdrop(
         drawRect(brush = bgGradient)
 
         // Luminous top-left cyan glass refraction orb
+        val orb1Radius = (size.minDimension * 0.72f).coerceAtLeast(1f)
         val orb1Center = Offset(
             x = size.width * (0.18f + 0.08f * drift),
             y = size.height * (0.14f + 0.04f * drift),
@@ -140,13 +142,14 @@ fun LiquidGlassBackdrop(
                     listOf(Color(0x405AC8FA), Color(0x18007AFF), Color.Transparent)
                 },
                 center = orb1Center,
-                radius = size.minDimension * 0.72f,
+                radius = orb1Radius,
             ),
-            radius = size.minDimension * 0.72f,
+            radius = orb1Radius,
             center = orb1Center,
         )
 
         // Luminous mid-right crystalline violet/indigo orb
+        val orb2Radius = (size.minDimension * 0.68f).coerceAtLeast(1f)
         val orb2Center = Offset(
             x = size.width * (0.86f - 0.06f * drift),
             y = size.height * (0.42f - 0.05f * drift),
@@ -159,13 +162,14 @@ fun LiquidGlassBackdrop(
                     listOf(Color(0x308E8BFF), Color(0x12A5C8FF), Color.Transparent)
                 },
                 center = orb2Center,
-                radius = size.minDimension * 0.68f,
+                radius = orb2Radius,
             ),
-            radius = size.minDimension * 0.68f,
+            radius = orb2Radius,
             center = orb2Center,
         )
 
         // Subtle bottom-left teal shimmer orb
+        val orb3Radius = (size.minDimension * 0.62f).coerceAtLeast(1f)
         val orb3Center = Offset(
             x = size.width * (0.28f + 0.05f * (1f - drift)),
             y = size.height * (0.86f - 0.04f * drift),
@@ -178,9 +182,9 @@ fun LiquidGlassBackdrop(
                     listOf(Color(0x2864D2FF), Color(0x105AC8FA), Color.Transparent)
                 },
                 center = orb3Center,
-                radius = size.minDimension * 0.62f,
+                radius = orb3Radius,
             ),
-            radius = size.minDimension * 0.62f,
+            radius = orb3Radius,
             center = orb3Center,
         )
     }
@@ -367,26 +371,29 @@ fun LiquidGlassProgressBar(
         ) {
             if (indeterminate) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val segWidth = size.width * 0.42f
+                    if (size.width <= 1f || size.height <= 1f) return@Canvas
+                    val segWidth = (size.width * 0.42f).coerceAtLeast(1f)
                     val startX = (size.width + segWidth) * shimmerOffset - segWidth
-                    drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = 0.15f),
-                                accentColor,
-                                secondaryAccent,
-                                accentColor.copy(alpha = 0.15f),
+                    val clampedStart = startX.coerceIn(0f, size.width)
+                    val clampedEnd = (startX + segWidth).coerceIn(0f, size.width)
+                    val drawWidth = clampedEnd - clampedStart
+                    if (drawWidth > 1f) {
+                        drawRoundRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    accentColor.copy(alpha = 0.15f),
+                                    accentColor,
+                                    secondaryAccent,
+                                    accentColor.copy(alpha = 0.15f),
+                                ),
+                                startX = startX,
+                                endX = startX + segWidth,
                             ),
-                            startX = startX,
-                            endX = startX + segWidth,
-                        ),
-                        topLeft = Offset(startX.coerceAtLeast(0f), 0f),
-                        size = Size(
-                            width = segWidth.coerceAtMost(size.width),
-                            height = size.height,
-                        ),
-                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
-                    )
+                            topLeft = Offset(clampedStart, 0f),
+                            size = Size(width = drawWidth, height = size.height),
+                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                        )
+                    }
                 }
             } else {
                 val fillFraction = animatedProgress.coerceIn(0f, 1f)
@@ -406,6 +413,7 @@ fun LiquidGlassProgressBar(
                                 ),
                             )
                             .drawBehind {
+                                if (size.width <= 4f || size.height <= 2f) return@drawBehind
                                 // Top specular glass highlight along the progress pill
                                 drawRoundRect(
                                     color = Color.White.copy(alpha = 0.36f),
@@ -449,6 +457,7 @@ fun InstagramLogoIcon(
     size: Dp = 20.dp,
 ) {
     Canvas(modifier = modifier.size(size)) {
+        if (this.size.width <= 1f || this.size.height <= 1f) return@Canvas
         val w = this.size.width
         val h = this.size.height
         val corner = w * 0.27f

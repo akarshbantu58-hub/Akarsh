@@ -6,12 +6,16 @@ import com.example.data.local.WinDroidDatabase
 import com.example.data.repository.WinDroidRepository
 import com.example.diagnostics.CrashReporter
 import com.example.firebase.FirestoreCloudRepository
+import com.example.notifications.WinDroidNotificationManager
 import com.example.qemu.HostHardwareInspector
 import com.example.qemu.IsoInspector
 import com.example.qemu.QemuOnlineInstaller
 import com.example.qemu.QemuRuntimeManager
 import com.example.qemu.VirtualDiskManager
+import com.google.firebase.FirebaseApp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 class WinDroidApplication : Application() {
 
@@ -31,12 +35,17 @@ class WinDroidApplication : Application() {
         private set
     lateinit var onlineInstaller: QemuOnlineInstaller
         private set
+    lateinit var notificationManager: WinDroidNotificationManager
+        private set
     val cloudRepository: FirestoreCloudRepository by lazy {
         FirestoreCloudRepository(this)
     }
 
     override fun onCreate() {
         super.onCreate()
+        if (FirebaseApp.getApps(this).isEmpty()) {
+            runCatching { FirebaseApp.initializeApp(this) }
+        }
         database = WinDroidDatabase.getInstance(this)
         preferences = AppPreferences(this)
         repository = WinDroidRepository(
@@ -51,6 +60,7 @@ class WinDroidApplication : Application() {
         diskManager = VirtualDiskManager(this)
         qemuManager = QemuRuntimeManager(this)
         onlineInstaller = QemuOnlineInstaller(this).also { it.refreshLocalInstallStatus() }
+        notificationManager = WinDroidNotificationManager(this).also { it.ensureChannelsCreated() }
 
         installUncaughtExceptionLogger()
     }
@@ -68,8 +78,10 @@ class WinDroidApplication : Application() {
                     vmConfig = null,
                     qemuLogs = qemuManager.getLogsSnapshot(),
                 )
-                runBlocking {
-                    repository.saveCrashReport(report)
+                runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(1200L) {
+                        repository.saveCrashReport(report)
+                    }
                 }
             }
             previous?.uncaughtException(thread, throwable)

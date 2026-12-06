@@ -12,6 +12,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -47,6 +50,9 @@ fun SettingsDialog(
     onImportUefiFirmware: () -> Unit,
     onOpenOnlineSetup: () -> Unit,
     onSignOut: () -> Unit,
+    onRequestSignIn: () -> Unit,
+    onRequestNotificationAccess: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
 ) {
     val settings = uiState.settings
     val hw = uiState.hardware
@@ -62,37 +68,115 @@ fun SettingsDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Firebase Account Section
+                // Firebase Account / Offline Mode Section
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Firebase Cloud Account", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = buildString {
-                            append(uiState.userDisplayName.ifBlank { "Google Account" })
-                            if (uiState.userEmail.isNotBlank()) {
-                                append(" • ")
-                                append(uiState.userEmail)
-                            }
+                        text = if (uiState.isSignedIn) "Firebase Cloud Account" else "Account & Cloud Sync",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (uiState.isSignedIn) {
+                        Text(
+                            text = buildString {
+                                append(uiState.userDisplayName.ifBlank { "Google Account" })
+                                if (uiState.userEmail.isNotBlank()) {
+                                    append(" • ")
+                                    append(uiState.userEmail)
+                                }
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                onDismiss()
+                                onSignOut()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_sign_out_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sign Out")
+                        }
+                    } else {
+                        Text(
+                            text = "Offline Local Mode (Sign-in skipped). Sign in with Google anytime to back up VM profiles and logs to Firebase.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FilledTonalButton(
+                            onClick = {
+                                onDismiss()
+                                onRequestSignIn()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_sign_in_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Login,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sign in with Google")
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                // Notification Access Section
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Notification Access", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = if (uiState.notificationAccessGranted) {
+                            "Allowed — live VM status and QEMU firmware download alerts are active."
+                        } else {
+                            "Disabled — grant notification access to receive live VM status and firmware download progress."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedButton(
-                        onClick = {
-                            onDismiss()
-                            onSignOut()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("settings_sign_out_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Logout,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("Sign Out")
+                    if (uiState.notificationAccessGranted) {
+                        OutlinedButton(
+                            onClick = onOpenNotificationSettings,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_notification_access_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.NotificationsActive,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Open Notification Settings")
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = onRequestNotificationAccess,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_notification_access_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.NotificationsOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Allow Notifications")
+                        }
                     }
                 }
 

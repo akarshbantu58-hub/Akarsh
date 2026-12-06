@@ -28,6 +28,7 @@ data class UserSettings(
     val autoLandscapeDisplay: Boolean = true,
     val firstRunSetupPrompted: Boolean = false,
     val qemuFirmwareVersion: String = "",
+    val signInSkipped: Boolean = false,
 )
 
 class AppPreferences(private val context: Context) {
@@ -41,6 +42,7 @@ class AppPreferences(private val context: Context) {
         val AUTO_LANDSCAPE = booleanPreferencesKey("auto_landscape_display")
         val FIRST_RUN_SETUP_PROMPTED = booleanPreferencesKey("first_run_setup_prompted")
         val QEMU_FIRMWARE_VERSION = stringPreferencesKey("qemu_firmware_version")
+        val SIGN_IN_SKIPPED = booleanPreferencesKey("sign_in_skipped")
     }
 
     val settingsFlow: Flow<UserSettings> = context.winDroidDataStore.data
@@ -61,6 +63,7 @@ class AppPreferences(private val context: Context) {
                 autoLandscapeDisplay = prefs[Keys.AUTO_LANDSCAPE] ?: true,
                 firstRunSetupPrompted = prefs[Keys.FIRST_RUN_SETUP_PROMPTED] ?: false,
                 qemuFirmwareVersion = prefs[Keys.QEMU_FIRMWARE_VERSION] ?: "",
+                signInSkipped = prefs[Keys.SIGN_IN_SKIPPED] ?: false,
             )
         }
 
@@ -94,5 +97,9 @@ class AppPreferences(private val context: Context) {
 
     suspend fun setQemuFirmwareVersion(version: String) {
         context.winDroidDataStore.edit { it[Keys.QEMU_FIRMWARE_VERSION] = version }
+    }
+
+    suspend fun setSignInSkipped(skipped: Boolean) {
+        context.winDroidDataStore.edit { it[Keys.SIGN_IN_SKIPPED] = skipped }
     }
 }

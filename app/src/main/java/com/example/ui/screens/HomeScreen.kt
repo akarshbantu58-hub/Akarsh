@@ -26,7 +26,10 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Computer
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Settings
@@ -88,6 +91,9 @@ fun HomeScreen(
     onOpenDiagnostics: () -> Unit,
     onOpenOnlineSetup: () -> Unit,
     onRestoreCloudProfile: (CloudVmProfile) -> Unit,
+    onRequestSignIn: () -> Unit,
+    onRequestNotificationAccess: () -> Unit,
+    onOpenNotificationSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val status = uiState.engineState?.status ?: VmStatus.STOPPED
@@ -368,6 +374,17 @@ fun HomeScreen(
                 uiState = uiState,
                 onOpenOnlineSetup = onOpenOnlineSetup,
                 onRestoreCloudProfile = onRestoreCloudProfile,
+                onRequestSignIn = onRequestSignIn,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        // Notification Access Card
+        item {
+            NotificationAccessCard(
+                granted = uiState.notificationAccessGranted,
+                onRequestAccess = onRequestNotificationAccess,
+                onOpenSettings = onOpenNotificationSettings,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -738,6 +755,7 @@ private fun CloudAndOnlineSetupCard(
     uiState: WinDroidUiState,
     onOpenOnlineSetup: () -> Unit,
     onRestoreCloudProfile: (CloudVmProfile) -> Unit,
+    onRequestSignIn: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val installState = uiState.onlineInstallState
@@ -768,7 +786,11 @@ private fun CloudAndOnlineSetupCard(
                     modifier = Modifier.size(20.dp),
                 )
                 Text(
-                    text = "Firebase Cloud & Online QEMU Setup",
+                    text = if (uiState.isSignedIn) {
+                        "Firebase Cloud & Online QEMU Setup"
+                    } else {
+                        "Local Mode & Online QEMU Setup"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
@@ -805,23 +827,27 @@ private fun CloudAndOnlineSetupCard(
         Spacer(modifier = Modifier.height(8.dp))
 
         Text(
-            text = buildString {
-                append("Signed in as ")
-                append(uiState.userDisplayName.ifBlank { "Google Account" })
-                append(" • ")
-                append(uiState.cloudProfiles.size)
-                append(" cloud VM profile")
-                if (uiState.cloudProfiles.size != 1) append("s")
-                append(" • ")
-                append(uiState.cloudCrashCount)
-                append(" synced diagnostic log")
-                if (uiState.cloudCrashCount != 1) append("s")
+            text = if (uiState.isSignedIn) {
+                buildString {
+                    append("Signed in as ")
+                    append(uiState.userDisplayName.ifBlank { "Google Account" })
+                    append(" • ")
+                    append(uiState.cloudProfiles.size)
+                    append(" cloud VM profile")
+                    if (uiState.cloudProfiles.size != 1) append("s")
+                    append(" • ")
+                    append(uiState.cloudCrashCount)
+                    append(" synced diagnostic log")
+                    if (uiState.cloudCrashCount != 1) append("s")
+                }
+            } else {
+                "Offline Local Mode — sign-in skipped. VM configs, virtual disks, and online QEMU firmware work locally without an account."
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        if (!uiState.cloudSyncError.isNullOrBlank()) {
+        if (uiState.isSignedIn && !uiState.cloudSyncError.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = "Cloud sync notice: ${uiState.cloudSyncError}",
@@ -877,18 +903,128 @@ private fun CloudAndOnlineSetupCard(
                 )
             }
 
-            if (latestCloudProfile != null) {
+            if (uiState.isSignedIn && latestCloudProfile != null) {
                 OutlinedButton(
                     onClick = { onRestoreCloudProfile(latestCloudProfile) },
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("home_restore_cloud_profile_button"),
-                    shape = MaterialTheme.shapes.medium,
+                    shape = CircleShape,
                 ) {
                     Icon(Icons.Filled.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Restore")
                 }
+            } else if (!uiState.isSignedIn) {
+                OutlinedButton(
+                    onClick = onRequestSignIn,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("home_sign_in_button"),
+                    shape = CircleShape,
+                ) {
+                    Icon(Icons.Filled.Login, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Sign In")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationAccessCard(
+    granted: Boolean,
+    onRequestAccess: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FluentMicaCard(
+        modifier = modifier,
+        borderColor = if (granted) {
+            StatusRunningColor.copy(alpha = 0.35f)
+        } else {
+            StatusPausedColor.copy(alpha = 0.42f)
+        },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = if (granted) {
+                        Icons.Filled.NotificationsActive
+                    } else {
+                        Icons.Filled.NotificationsOff
+                    },
+                    contentDescription = null,
+                    tint = if (granted) StatusRunningColor else StatusPausedColor,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = "Notification Access",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (granted) {
+                    StatusRunningColor.copy(alpha = 0.16f)
+                } else {
+                    StatusPausedColor.copy(alpha = 0.18f)
+                },
+            ) {
+                Text(
+                    text = if (granted) "Allowed" else "Not Allowed",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (granted) StatusRunningColor else StatusPausedColor,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = if (granted) {
+                "Live alerts are active for Windows VM status changes and online QEMU firmware downloads."
+            } else {
+                "Allow notifications to monitor Windows VM boot/pause status and QEMU firmware download progress."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+        if (granted) {
+            OutlinedButton(
+                onClick = onOpenSettings,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("home_notification_access_button"),
+                shape = CircleShape,
+            ) {
+                Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.action_notification_settings))
+            }
+        } else {
+            FilledTonalButton(
+                onClick = onRequestAccess,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("home_notification_access_button"),
+                shape = CircleShape,
+            ) {
+                Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.action_enable_notifications))
             }
         }
     }

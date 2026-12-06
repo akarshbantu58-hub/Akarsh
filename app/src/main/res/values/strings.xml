@@ -1,9 +1,10 @@
 <resources>
     <string name="app_name">WinDroid 11</string>
-    <!-- Replace with the Firebase Web OAuth client ID to enable Google Sign-In. -->
-    <string name="default_web_client_id" translatable="false"></string>
     <string name="brand_title">WINDROID-11</string>
     <string name="brand_subtitle">QEMU x86_64 Virtual Machine Workstation</string>
+    <string name="action_skip_sign_in">Skip Sign-In (Offline Mode)</string>
+    <string name="action_enable_notifications">Allow Notifications</string>
+    <string name="action_notification_settings">Notification Settings</string>
     <string name="nav_home">Home</string>
     <string name="nav_config">VM Config</string>
     <string name="nav_display">Display</string>

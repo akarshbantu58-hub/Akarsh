@@ -5,6 +5,7 @@
     <!-- Local loopback sockets for QEMU QMP and VNC/RFB framebuffer plus user-mode SLIRP VM networking -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".WinDroidApplication"

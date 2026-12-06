@@ -267,7 +267,7 @@ class QemuRuntimeManager(private val context: Context) {
             var qmpConnected = false
             for (attempt in 1..10) {
                 delay(250L)
-                if (!process.isAlive) break
+                if (!process.isAliveCompat()) break
                 val res = qmpClient.connect(launchSpec.qmpPort)
                 if (res.isSuccess) {
                     qmpConnected = true
@@ -276,7 +276,7 @@ class QemuRuntimeManager(private val context: Context) {
                 }
             }
 
-            if (!process.isAlive) {
+            if (!process.isAliveCompat()) {
                 return@withContext false
             }
 
@@ -299,7 +299,7 @@ class QemuRuntimeManager(private val context: Context) {
 
             uptimeJob?.cancel()
             uptimeJob = scope.launch {
-                while (activeProcess?.isAlive == true) {
+                while (activeProcess?.isAliveCompat() == true) {
                     delay(1000L)
                     if (_engineState.value.status == VmStatus.RUNNING) {
                         _engineState.value = _engineState.value.copy(
@@ -359,7 +359,7 @@ class QemuRuntimeManager(private val context: Context) {
     suspend fun restartVm(
         onDiagnosticError: suspend (String, String, String) -> Unit,
     ): Boolean = withContext(Dispatchers.IO) {
-        val alive = activeProcess?.isAlive == true
+        val alive = activeProcess?.isAliveCompat() == true
         if (alive && qmpClient.isConnected) {
             val resetRes = qmpClient.systemReset()
             if (resetRes.isSuccess) {
@@ -485,11 +485,11 @@ class QemuRuntimeManager(private val context: Context) {
         if (proc != null) {
             runCatching {
                 if (force) {
-                    proc.destroyForcibly()
+                    proc.destroyForciblyCompat()
                 } else {
                     proc.destroy()
                     delay(200L)
-                    if (proc.isAlive) proc.destroyForcibly()
+                    if (proc.isAliveCompat()) proc.destroyForciblyCompat()
                 }
             }
         }
@@ -530,6 +530,27 @@ class QemuRuntimeManager(private val context: Context) {
 
     fun release() {
         scope.launch { stopInternal(force = true) }
+    }
+
+    private fun Process.isAliveCompat(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            isAlive
+        } else {
+            try {
+                exitValue()
+                false
+            } catch (_: IllegalThreadStateException) {
+                true
+            }
+        }
+    }
+
+    private fun Process.destroyForciblyCompat() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            destroyForcibly()
+        } else {
+            destroy()
+        }
     }
 
     companion object {

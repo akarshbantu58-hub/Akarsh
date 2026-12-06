@@ -1,6 +1,9 @@
 package com.example
 
+import android.Manifest
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -56,12 +59,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.local.UserSettings
 import com.example.firebase.authStateFlow
 import com.example.firebase.signOutUser
 import com.example.model.MouseInputMode
@@ -107,34 +115,60 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var showBootSplash by rememberSaveable { mutableStateOf(true) }
-            val authFlow = remember { Firebase.auth.authStateFlow() }
-            val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+            val firebaseAuth = remember { runCatching { Firebase.auth }.getOrNull() }
+            val authFlow = remember(firebaseAuth) { firebaseAuth?.authStateFlow() }
+            val currentUser by (authFlow ?: kotlinx.coroutines.flow.flowOf(null))
+                .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
+            val appSettings by app.preferences.settingsFlow
+                .collectAsStateWithLifecycle(initialValue = UserSettings())
+            val rootScope = rememberCoroutineScope()
+
+            // If user authenticates with Google, ensure signInSkipped is cleared so Sign Out returns to AuthScreen
+            LaunchedEffect(currentUser?.uid) {
+                if (currentUser != null && appSettings.signInSkipped) {
+                    app.preferences.setSignInSkipped(false)
+                }
+            }
 
             AnimatedContent(
                 targetState = showBootSplash,
                 transitionSpec = {
-                    fadeIn(tween(420)) togetherWith fadeOut(tween(360))
+                    fadeIn(tween(380)) togetherWith fadeOut(tween(300))
                 },
                 label = "boot_to_app_transition",
             ) { isBooting ->
+                val activeUser = currentUser
                 if (isBooting) {
                     WinDroidTheme(darkTheme = true) {
                         StartupBootScreen(
                             onBootFinished = { showBootSplash = false },
                         )
                     }
-                } else if (currentUser == null) {
+                } else if (activeUser == null && !appSettings.signInSkipped) {
                     WinDroidTheme(darkTheme = true) {
-                        AuthScreen(onAuthSuccess = {})
+                        AuthScreen(
+                            onAuthSuccess = {},
+                            onSkipSignIn = {
+                                rootScope.launch {
+                                    app.preferences.setSignInSkipped(true)
+                                }
+                            },
+                        )
                     }
                 } else {
-                    val user = currentUser!!
-                    key(user.uid) {
-                        AuthenticatedWorkstation(
+                    val sessionKey = activeUser?.uid ?: "offline_local_guest"
+                    key(sessionKey) {
+                        WorkstationShell(
                             app = app,
-                            userId = user.uid,
-                            userDisplayName = user.displayName.orEmpty(),
-                            userEmail = user.email.orEmpty(),
+                            sessionKey = sessionKey,
+                            userId = activeUser?.uid,
+                            userDisplayName = activeUser?.displayName.orEmpty(),
+                            userEmail = activeUser?.email.orEmpty(),
+                            onRequestSignIn = {
+                                rootScope.launch {
+                                    app.preferences.setSignInSkipped(false)
+                                }
+                            },
                             onUpdateSystemBars = { dark ->
                                 enableEdgeToEdge(
                                     statusBarStyle = if (dark) {
@@ -173,19 +207,22 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AuthenticatedWorkstation(
+private fun WorkstationShell(
     app: WinDroidApplication,
-    userId: String,
+    sessionKey: String,
+    userId: String?,
     userDisplayName: String,
     userEmail: String,
+    onRequestSignIn: () -> Unit,
     onUpdateSystemBars: (Boolean) -> Unit,
     onUpdateDisplayChrome: (hideSystemBars: Boolean, forceLandscape: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: WinDroidViewModel = viewModel(
-        key = userId,
+        key = sessionKey,
         factory = WinDroidViewModel.factory(
             app = app,
             currentUserId = userId,
@@ -216,6 +253,53 @@ private fun AuthenticatedWorkstation(
             ) {
                 showOnlineSetup = true
             }
+        }
+    }
+
+    // Android 13+ POST_NOTIFICATIONS runtime permission launcher
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.onNotificationPermissionResult(granted)
+    }
+
+    val openNotificationSettings = remember(context, app) {
+        {
+            runCatching {
+                context.startActivity(app.notificationManager.buildAppNotificationSettingsIntent())
+            }
+            Unit
+        }
+    }
+
+    val requestNotificationAccess = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val permissionGranted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!permissionGranted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else if (!app.notificationManager.hasNotificationAccess()) {
+                openNotificationSettings()
+            } else {
+                viewModel.refreshNotificationAccess()
+            }
+        } else {
+            openNotificationSettings()
+        }
+    }
+
+    // Refresh notification access whenever returning from Android System Notification Settings
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshNotificationAccess()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -337,6 +421,9 @@ private fun AuthenticatedWorkstation(
                                 onOpenDiagnostics = { currentDestination = WinDroidDestination.DIAGNOSTICS },
                                 onOpenOnlineSetup = { showOnlineSetup = true },
                                 onRestoreCloudProfile = { viewModel.restoreCloudVmProfile(it) },
+                                onRequestSignIn = onRequestSignIn,
+                                onRequestNotificationAccess = requestNotificationAccess,
+                                onOpenNotificationSettings = openNotificationSettings,
                             )
 
                             WinDroidDestination.CONFIG -> VmConfigScreen(
@@ -419,11 +506,15 @@ private fun AuthenticatedWorkstation(
                     onImportUefiFirmware = { firmwarePickerLauncher.launch(arrayOf("*/*")) },
                     onOpenOnlineSetup = { showOnlineSetup = true },
                     onSignOut = {
+                        scope.launch { app.preferences.setSignInSkipped(false) }
                         signOutUser(
                             credentialManager = credentialManager,
                             scope = scope,
                         )
                     },
+                    onRequestSignIn = onRequestSignIn,
+                    onRequestNotificationAccess = requestNotificationAccess,
+                    onOpenNotificationSettings = openNotificationSettings,
                 )
             }
 

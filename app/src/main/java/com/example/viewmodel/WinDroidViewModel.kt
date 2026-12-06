@@ -25,6 +25,7 @@ import com.example.model.VirtualDiskInfo
 import com.example.model.VmActivityItem
 import com.example.model.VmConfig
 import com.example.model.VmStatus
+import com.example.notifications.WinDroidNotificationManager
 import com.example.qemu.HostHardwareInspector
 import com.example.qemu.IsoInspector
 import com.example.qemu.OnlineInstallStage
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -66,6 +68,7 @@ data class WinDroidUiState(
     val cursorX: Float = 512f,
     val cursorY: Float = 384f,
     val isDragLocked: Boolean = false,
+    val isSignedIn: Boolean = false,
     val userDisplayName: String = "",
     val userEmail: String = "",
     val cloudProfiles: List<CloudVmProfile> = emptyList(),
@@ -73,10 +76,11 @@ data class WinDroidUiState(
     val cloudSyncError: String? = null,
     val onlineInstallState: OnlineInstallState = OnlineInstallState(),
     val onlineFirmwareAssets: List<QemuFirmwareAsset> = emptyList(),
+    val notificationAccessGranted: Boolean = false,
 )
 
 class WinDroidViewModel(
-    private val currentUserId: String,
+    private val currentUserId: String?,
     private val userDisplayName: String,
     private val userEmail: String,
     private val repository: WinDroidRepository,
@@ -86,8 +90,10 @@ class WinDroidViewModel(
     private val qemuManager: QemuRuntimeManager,
     private val cloudRepository: FirestoreCloudRepository,
     private val onlineInstaller: QemuOnlineInstaller,
+    private val notificationManager: WinDroidNotificationManager,
 ) : ViewModel() {
 
+    private val isAuthenticated: Boolean = !currentUserId.isNullOrBlank()
     private val _hardware = MutableStateFlow(hardwareInspector.inspect())
     private val _bannerMessage = MutableStateFlow<String?>(null)
     private val _isImportingIso = MutableStateFlow(false)
@@ -95,6 +101,7 @@ class WinDroidViewModel(
     private val _cursorPos = MutableStateFlow(512f to 384f)
     private val _isDragLocked = MutableStateFlow(false)
     private val _cloudSyncError = MutableStateFlow<String?>(null)
+    private val _notificationAccessGranted = MutableStateFlow(notificationManager.hasNotificationAccess())
 
     val framebuffer: StateFlow<Bitmap?> = qemuManager.framebuffer
     val displayResolution: StateFlow<Pair<Int, Int>> = qemuManager.displayResolution
@@ -126,6 +133,7 @@ class WinDroidViewModel(
         val creatingDisk: Boolean,
         val cursor: Pair<Float, Float>,
         val dragLocked: Boolean,
+        val notificationAccessGranted: Boolean,
     )
 
     private val transientFlow = combine(
@@ -135,37 +143,47 @@ class WinDroidViewModel(
         _isImportingIso,
         _isCreatingDisk,
     ) { hw, engine, banner, importing, creating ->
-        TransientUi(hw, engine, banner, importing, creating, 512f to 384f, false)
+        TransientUi(hw, engine, banner, importing, creating, 512f to 384f, false, false)
     }.combine(_cursorPos) { ui, cursor ->
         ui.copy(cursor = cursor)
     }.combine(_isDragLocked) { ui, drag ->
         ui.copy(dragLocked = drag)
+    }.combine(_notificationAccessGranted) { ui, notifGranted ->
+        ui.copy(notificationAccessGranted = notifGranted)
     }
 
-    private val cloudVmProfilesFlow = cloudRepository.observeVmProfiles(currentUserId)
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            _cloudSyncError.value = firestoreError?.localizedMessage
-                ?: error.localizedMessage
-                ?: "Unable to sync VM profiles from Firebase."
-            emit(emptyList())
-        }
+    private val cloudVmProfilesFlow = if (currentUserId.isNullOrBlank()) {
+        flowOf(emptyList())
+    } else {
+        cloudRepository.observeVmProfiles(currentUserId)
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                _cloudSyncError.value = firestoreError?.localizedMessage
+                    ?: error.localizedMessage
+                    ?: "Unable to sync VM profiles from Firebase."
+                emit(emptyList())
+            }
+    }
 
-    private val cloudCrashCountFlow = cloudRepository.observeCrashReports(currentUserId)
-        .map { it.size }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            _cloudSyncError.value = firestoreError?.localizedMessage
-                ?: error.localizedMessage
-                ?: "Unable to sync crash reports from Firebase."
-            emit(0)
-        }
+    private val cloudCrashCountFlow = if (currentUserId.isNullOrBlank()) {
+        flowOf(0)
+    } else {
+        cloudRepository.observeCrashReports(currentUserId)
+            .map { it.size }
+            .catch { error ->
+                val firestoreError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (firestoreError == null && error is CancellationException) throw error
+                _cloudSyncError.value = firestoreError?.localizedMessage
+                    ?: error.localizedMessage
+                    ?: "Unable to sync crash reports from Firebase."
+                emit(0)
+            }
+    }
 
     private data class CloudAndInstallerState(
         val cloudProfiles: List<CloudVmProfile>,
@@ -215,13 +233,19 @@ class WinDroidViewModel(
             cursorX = trans.cursor.first,
             cursorY = trans.cursor.second,
             isDragLocked = trans.dragLocked,
-            userDisplayName = userDisplayName.ifBlank { "WinDroid User" },
-            userEmail = userEmail,
+            isSignedIn = isAuthenticated,
+            userDisplayName = if (isAuthenticated) {
+                userDisplayName.ifBlank { "WinDroid User" }
+            } else {
+                "Offline Local Mode"
+            },
+            userEmail = if (isAuthenticated) userEmail else "",
             cloudProfiles = cloud.cloudProfiles,
             cloudCrashCount = cloud.cloudCrashCount,
             cloudSyncError = cloud.cloudSyncError,
             onlineInstallState = cloud.onlineInstall,
             onlineFirmwareAssets = onlineInstaller.firmwareAssets,
+            notificationAccessGranted = trans.notificationAccessGranted,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -229,16 +253,24 @@ class WinDroidViewModel(
         initialValue = WinDroidUiState(
             hardware = _hardware.value,
             engineState = qemuManager.engineState.value,
-            userDisplayName = userDisplayName.ifBlank { "WinDroid User" },
-            userEmail = userEmail,
+            isSignedIn = isAuthenticated,
+            userDisplayName = if (isAuthenticated) {
+                userDisplayName.ifBlank { "WinDroid User" }
+            } else {
+                "Offline Local Mode"
+            },
+            userEmail = if (isAuthenticated) userEmail else "",
             onlineInstallState = onlineInstaller.state.value,
             onlineFirmwareAssets = onlineInstaller.firmwareAssets,
+            notificationAccessGranted = _notificationAccessGranted.value,
         ),
     )
 
     init {
         bootstrapInitialWorkspace()
-        syncInitialCloudProfile()
+        if (isAuthenticated) {
+            syncInitialCloudProfile()
+        }
     }
 
     private fun bootstrapInitialWorkspace() {
@@ -272,13 +304,16 @@ class WinDroidViewModel(
                         detail = "Safe 4 GB profile created (${defaultCfg.cpuCores} vCPU, ${defaultCfg.ramMb} MB RAM, 24 GB sparse QCOW2).",
                         status = VmStatus.STOPPED,
                     )
-                    cloudRepository.syncVmProfile(defaultCfg.copy(id = id))
+                    if (isAuthenticated) {
+                        cloudRepository.syncVmProfile(defaultCfg.copy(id = id))
+                    }
                 }
             }.onFailure { recordException("Workspace Initialization Failed", it) }
         }
     }
 
     private fun syncInitialCloudProfile() {
+        if (!isAuthenticated) return
         viewModelScope.launch {
             val settings = runCatching { repository.settings.first() }.getOrElse { UserSettings() }
             val installState = onlineInstaller.state.value
@@ -295,6 +330,21 @@ class WinDroidViewModel(
             }.onSuccess {
                 _cloudSyncError.value = null
             }
+        }
+    }
+
+    fun refreshNotificationAccess() {
+        _notificationAccessGranted.value = notificationManager.hasNotificationAccess()
+    }
+
+    fun onNotificationPermissionResult(granted: Boolean) {
+        val enabled = granted && notificationManager.hasNotificationAccess()
+        _notificationAccessGranted.value = enabled
+        if (enabled) {
+            notificationManager.notifyAccessEnabled()
+            _bannerMessage.value = "Notification access enabled for VM status and firmware downloads."
+        } else {
+            _bannerMessage.value = "Notification access not granted. You can enable it anytime in Settings."
         }
     }
 
@@ -319,6 +369,12 @@ class WinDroidViewModel(
 
     fun startOnlineQemuFirmwareInstall() {
         viewModelScope.launch {
+            notificationManager.notifyFirmwareDownload(
+                title = "Downloading QEMU Firmware",
+                detail = "Fetching upstream UEFI OVMF & QEMU PC-BIOS ROMs...",
+                progressPercent = 10,
+                done = false,
+            )
             val result = onlineInstaller.installOnlinePack()
             result.onSuccess { version ->
                 qemuManager.refreshRuntimeStatus()
@@ -329,15 +385,27 @@ class WinDroidViewModel(
                     detail = "Downloaded verified UEFI OVMF & QEMU PC-BIOS ROM pack ($version).",
                     status = VmStatus.STOPPED,
                 )
-                cloudRepository.updateFirmwareStatus(installed = true, version = version)
-                cloudRepository.uploadVmActivity(
-                    title = "QEMU Firmware Installed Online",
-                    detail = "Downloaded verified UEFI OVMF & QEMU PC-BIOS ROM pack ($version).",
-                    status = VmStatus.STOPPED,
+                if (isAuthenticated) {
+                    cloudRepository.updateFirmwareStatus(installed = true, version = version)
+                    cloudRepository.uploadVmActivity(
+                        title = "QEMU Firmware Installed Online",
+                        detail = "Downloaded verified UEFI OVMF & QEMU PC-BIOS ROM pack ($version).",
+                        status = VmStatus.STOPPED,
+                    )
+                }
+                notificationManager.notifyFirmwareDownload(
+                    title = "QEMU Firmware Ready",
+                    detail = "Installed verified UEFI OVMF & PC-BIOS ROM pack ($version).",
+                    done = true,
                 )
                 _bannerMessage.value = "QEMU UEFI & PC-BIOS firmware pack installed online."
             }.onFailure { err ->
                 recordException("Online QEMU Firmware Install Failed", err)
+                notificationManager.notifyFirmwareDownload(
+                    title = "QEMU Firmware Download Failed",
+                    detail = err.message ?: "Check internet connectivity and retry.",
+                    done = true,
+                )
                 _bannerMessage.value = err.message ?: "Online firmware download failed."
             }
         }
@@ -458,7 +526,9 @@ class WinDroidViewModel(
                         detail = "Saved ${file.name} (${file.length() / 1024} KB) to app firmware store.",
                         status = VmStatus.STOPPED,
                     )
-                    cloudRepository.updateFirmwareStatus(installed = true, version = "custom-${file.name}")
+                    if (isAuthenticated) {
+                        cloudRepository.updateFirmwareStatus(installed = true, version = "custom-${file.name}")
+                    }
                     _bannerMessage.value = "UEFI firmware (${file.name}) imported successfully."
                 }.onFailure { err ->
                     recordException("UEFI Firmware Import Error", err)
@@ -552,7 +622,11 @@ class WinDroidViewModel(
                     detail = "${safeConfig.name} • ${safeConfig.cpuCores} vCPU • ${safeConfig.ramMb} MB RAM • ${safeConfig.firmware.label}",
                     status = VmStatus.STOPPED,
                 )
-                _bannerMessage.value = "Saved & synced configuration for ${safeConfig.name}."
+                _bannerMessage.value = if (isAuthenticated) {
+                    "Saved & synced configuration for ${safeConfig.name}."
+                } else {
+                    "Saved local configuration for ${safeConfig.name}."
+                }
             } catch (t: Throwable) {
                 recordException("Save Configuration Error", t)
                 _bannerMessage.value = "Could not save configuration: ${t.message}"
@@ -587,6 +661,12 @@ class WinDroidViewModel(
                     detail = "${cfg.cpuCores} vCPU, ${cfg.ramMb} MB RAM, ${cfg.firmware.label}",
                     status = VmStatus.STARTING,
                 )
+                notificationManager.notifyVmStatus(
+                    vmName = cfg.name,
+                    statusTitle = "Starting",
+                    detail = "${cfg.cpuCores} vCPU • ${cfg.ramMb} MB RAM • ${cfg.firmware.label}",
+                    ongoing = true,
+                )
 
                 val started = qemuManager.startVm(
                     config = cfg,
@@ -600,11 +680,19 @@ class WinDroidViewModel(
                             qemuLogs = qemuManager.getLogsSnapshot(),
                         )
                         repository.saveCrashReport(report)
-                        cloudRepository.uploadCrashReport(report)
+                        if (isAuthenticated) {
+                            cloudRepository.uploadCrashReport(report)
+                        }
                         logLocalAndCloudActivity(
                             title = title,
                             detail = message.lineSequence().firstOrNull().orEmpty(),
                             status = VmStatus.ERROR,
+                        )
+                        notificationManager.notifyVmStatus(
+                            vmName = cfg.name,
+                            statusTitle = "Error",
+                            detail = message.lineSequence().firstOrNull().orEmpty().ifBlank { title },
+                            ongoing = false,
                         )
                     },
                 )
@@ -613,6 +701,12 @@ class WinDroidViewModel(
                         title = "${cfg.name} Running",
                         detail = "QEMU x86_64 active on ARM64 TCG.",
                         status = VmStatus.RUNNING,
+                    )
+                    notificationManager.notifyVmStatus(
+                        vmName = cfg.name,
+                        statusTitle = "Running",
+                        detail = "QEMU x86_64 active on ARM64 TCG (${cfg.ramMb} MB RAM).",
+                        ongoing = true,
                     )
                 }
             } catch (t: Throwable) {
@@ -625,8 +719,15 @@ class WinDroidViewModel(
     fun pauseVm() {
         viewModelScope.launch {
             runCatching {
+                val vmName = uiState.value.activeConfig.name
                 if (qemuManager.pauseVm()) {
-                    logLocalAndCloudActivity("VM Paused", uiState.value.activeConfig.name, VmStatus.PAUSED)
+                    logLocalAndCloudActivity("VM Paused", vmName, VmStatus.PAUSED)
+                    notificationManager.notifyVmStatus(
+                        vmName = vmName,
+                        statusTitle = "Paused",
+                        detail = "Virtual CPU execution paused.",
+                        ongoing = true,
+                    )
                 } else {
                     _bannerMessage.value = "Pause is only available while the VM is running."
                 }
@@ -637,8 +738,15 @@ class WinDroidViewModel(
     fun resumeVm() {
         viewModelScope.launch {
             runCatching {
+                val vmName = uiState.value.activeConfig.name
                 if (qemuManager.resumeVm()) {
-                    logLocalAndCloudActivity("VM Resumed", uiState.value.activeConfig.name, VmStatus.RUNNING)
+                    logLocalAndCloudActivity("VM Resumed", vmName, VmStatus.RUNNING)
+                    notificationManager.notifyVmStatus(
+                        vmName = vmName,
+                        statusTitle = "Running",
+                        detail = "Virtual CPU execution resumed.",
+                        ongoing = true,
+                    )
                 } else {
                     _bannerMessage.value = "Resume is only available while the VM is paused."
                 }
@@ -651,6 +759,12 @@ class WinDroidViewModel(
             runCatching {
                 val cfg = uiState.value.activeConfig
                 logLocalAndCloudActivity("VM Restarting", cfg.name, VmStatus.STARTING)
+                notificationManager.notifyVmStatus(
+                    vmName = cfg.name,
+                    statusTitle = "Restarting",
+                    detail = "Rebooting virtual machine...",
+                    ongoing = true,
+                )
                 val ok = qemuManager.restartVm { title, message, ex ->
                     val report = CrashReporter.createReport(
                         title = title,
@@ -661,9 +775,19 @@ class WinDroidViewModel(
                         qemuLogs = qemuManager.getLogsSnapshot(),
                     )
                     repository.saveCrashReport(report)
-                    cloudRepository.uploadCrashReport(report)
+                    if (isAuthenticated) {
+                        cloudRepository.uploadCrashReport(report)
+                    }
                 }
-                if (!ok) {
+                if (ok) {
+                    notificationManager.notifyVmStatus(
+                        vmName = cfg.name,
+                        statusTitle = "Running",
+                        detail = "Virtual machine restarted.",
+                        ongoing = true,
+                    )
+                } else {
+                    notificationManager.cancelVmNotification()
                     _bannerMessage.value = "Unable to restart VM — inspect Diagnostics for details."
                 }
             }.onFailure { recordException("Restart VM Error", it) }
@@ -674,6 +798,7 @@ class WinDroidViewModel(
         viewModelScope.launch {
             runCatching {
                 qemuManager.shutdownVm()
+                notificationManager.cancelVmNotification()
                 logLocalAndCloudActivity("VM Shut Down", uiState.value.activeConfig.name, VmStatus.STOPPED)
             }.onFailure { recordException("Shutdown VM Error", it) }
         }
@@ -683,6 +808,7 @@ class WinDroidViewModel(
         viewModelScope.launch {
             runCatching {
                 qemuManager.forceStopVm()
+                notificationManager.cancelVmNotification()
                 logLocalAndCloudActivity("VM Force Stopped", uiState.value.activeConfig.name, VmStatus.STOPPED)
             }.onFailure { recordException("Force Stop VM Error", it) }
         }
@@ -766,6 +892,7 @@ class WinDroidViewModel(
     fun setDarkMode(enabled: Boolean) {
         viewModelScope.launch {
             repository.setDarkMode(enabled)
+            if (!isAuthenticated) return@launch
             val current = uiState.value
             cloudRepository.ensureUserProfile(
                 displayName = userDisplayName,
@@ -782,6 +909,7 @@ class WinDroidViewModel(
     fun setMouseInputMode(mode: MouseInputMode) {
         viewModelScope.launch {
             repository.setMouseInputMode(mode)
+            if (!isAuthenticated) return@launch
             val current = uiState.value
             cloudRepository.ensureUserProfile(
                 displayName = userDisplayName,
@@ -828,6 +956,7 @@ class WinDroidViewModel(
     }
 
     private suspend fun syncVmProfileToCloud(config: VmConfig) {
+        if (!isAuthenticated) return
         cloudRepository.syncVmProfile(config)
             .onSuccess { _cloudSyncError.value = null }
             .onFailure { err -> _cloudSyncError.value = err.localizedMessage ?: "Cloud VM profile sync failed." }
@@ -835,7 +964,9 @@ class WinDroidViewModel(
 
     private suspend fun logLocalAndCloudActivity(title: String, detail: String, status: VmStatus) {
         repository.logActivity(title = title, detail = detail, status = status)
-        cloudRepository.uploadVmActivity(title = title, detail = detail, status = status)
+        if (isAuthenticated) {
+            cloudRepository.uploadVmActivity(title = title, detail = detail, status = status)
+        }
     }
 
     private fun recordException(title: String, throwable: Throwable) {
@@ -850,7 +981,9 @@ class WinDroidViewModel(
                     qemuLogs = qemuManager.getLogsSnapshot(),
                 )
                 repository.saveCrashReport(report)
-                cloudRepository.uploadCrashReport(report)
+                if (isAuthenticated) {
+                    cloudRepository.uploadCrashReport(report)
+                }
             }
         }
     }
@@ -858,7 +991,7 @@ class WinDroidViewModel(
     companion object {
         fun factory(
             app: WinDroidApplication,
-            currentUserId: String,
+            currentUserId: String?,
             userDisplayName: String,
             userEmail: String,
         ): ViewModelProvider.Factory =
@@ -876,6 +1009,7 @@ class WinDroidViewModel(
                         qemuManager = app.qemuManager,
                         cloudRepository = app.cloudRepository,
                         onlineInstaller = app.onlineInstaller,
+                        notificationManager = app.notificationManager,
                     ) as T
                 }
             }

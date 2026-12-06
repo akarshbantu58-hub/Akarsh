@@ -4,13 +4,15 @@ on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
 
 permissions:
   contents: read
 
 jobs:
   build-apk:
-    name: Build and package debug APK
+    name: Build and upload WINDROID-11 APK
     runs-on: ubuntu-latest
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
@@ -36,28 +38,45 @@ jobs:
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses || true
           "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          "$SDKMANAGER" --install "platforms;android-36.1" || true
+          yes | "$SDKMANAGER" --licenses || true
 
-      - name: Generate debug signing keystore if absent
+      - name: Prepare debug signing keystore
         run: |
           if [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+            if [ -f debug.keystore.base64 ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+            else
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
           fi
 
-      - name: Build APK directly
+      - name: Build Debug APK
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Upload APK
+      - name: Stage APK for Artifact Upload
+        run: |
+          mkdir -p artifacts
+          APK_PATH="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          test -f "$APK_PATH"
+          cp "$APK_PATH" artifacts/WINDROID-11-debug.apk
+          APK_SIZE="$(du -h artifacts/WINDROID-11-debug.apk | cut -f1)"
+          echo "### WINDROID-11 APK Built Successfully" >> "$GITHUB_STEP_SUMMARY"
+          echo "- File: \`WINDROID-11-debug.apk\` ($APK_SIZE)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK to Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Akarsh-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: artifacts/WINDROID-11-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+

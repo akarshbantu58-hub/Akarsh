@@ -106,4 +106,5 @@ class WinDroidRepository(
     suspend fun setAutoLandscapeDisplay(enabled: Boolean) = preferences.setAutoLandscapeDisplay(enabled)
     suspend fun setFirstRunSetupPrompted(prompted: Boolean) = preferences.setFirstRunSetupPrompted(prompted)
     suspend fun setQemuFirmwareVersion(version: String) = preferences.setQemuFirmwareVersion(version)
+    suspend fun setSignInSkipped(skipped: Boolean) = preferences.setSignInSkipped(skipped)
 }

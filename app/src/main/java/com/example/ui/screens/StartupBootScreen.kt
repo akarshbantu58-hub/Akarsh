@@ -182,6 +182,8 @@ fun StartupBootScreen(
                         .size(134.dp)
                         .scale(haloPulse),
                 ) {
+                    if (size.minDimension <= 1f) return@Canvas
+                    val radius = (size.minDimension / 2f).coerceAtLeast(1f)
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
@@ -189,12 +191,16 @@ fun StartupBootScreen(
                                 FluentVioletTertiary.copy(alpha = 0.16f),
                                 Color.Transparent,
                             ),
+                            center = center,
+                            radius = radius,
                         ),
+                        radius = radius,
                     )
                 }
 
                 // Rotating Liquid Glass specular ring
                 Canvas(modifier = Modifier.size(116.dp)) {
+                    if (size.minDimension <= 1f) return@Canvas
                     rotate(degrees = ringRotation) {
                         drawCircle(
                             brush = Brush.sweepGradient(
