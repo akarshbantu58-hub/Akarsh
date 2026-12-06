@@ -88,12 +88,12 @@ class WinDroidViewModel(
     private val isoInspector: IsoInspector,
     private val diskManager: VirtualDiskManager,
     private val qemuManager: QemuRuntimeManager,
-    private val cloudRepository: FirestoreCloudRepository,
+    private val cloudRepository: FirestoreCloudRepository?,
     private val onlineInstaller: QemuOnlineInstaller,
     private val notificationManager: WinDroidNotificationManager,
 ) : ViewModel() {
 
-    private val isAuthenticated: Boolean = !currentUserId.isNullOrBlank()
+    private val isAuthenticated: Boolean = !currentUserId.isNullOrBlank() && cloudRepository != null
     private val _hardware = MutableStateFlow(hardwareInspector.inspect())
     private val _bannerMessage = MutableStateFlow<String?>(null)
     private val _isImportingIso = MutableStateFlow(false)
@@ -152,7 +152,7 @@ class WinDroidViewModel(
         ui.copy(notificationAccessGranted = notifGranted)
     }
 
-    private val cloudVmProfilesFlow = if (currentUserId.isNullOrBlank()) {
+    private val cloudVmProfilesFlow = if (currentUserId.isNullOrBlank() || cloudRepository == null) {
         flowOf(emptyList())
     } else {
         cloudRepository.observeVmProfiles(currentUserId)
@@ -168,7 +168,7 @@ class WinDroidViewModel(
             }
     }
 
-    private val cloudCrashCountFlow = if (currentUserId.isNullOrBlank()) {
+    private val cloudCrashCountFlow = if (currentUserId.isNullOrBlank() || cloudRepository == null) {
         flowOf(0)
     } else {
         cloudRepository.observeCrashReports(currentUserId)
@@ -305,7 +305,7 @@ class WinDroidViewModel(
                         status = VmStatus.STOPPED,
                     )
                     if (isAuthenticated) {
-                        cloudRepository.syncVmProfile(defaultCfg.copy(id = id))
+                        cloudRepository?.syncVmProfile(defaultCfg.copy(id = id))
                     }
                 }
             }.onFailure { recordException("Workspace Initialization Failed", it) }
@@ -313,13 +313,14 @@ class WinDroidViewModel(
     }
 
     private fun syncInitialCloudProfile() {
+        val cloud = cloudRepository ?: return
         if (!isAuthenticated) return
         viewModelScope.launch {
             val settings = runCatching { repository.settings.first() }.getOrElse { UserSettings() }
             val installState = onlineInstaller.state.value
             val installed = installState.stage == OnlineInstallStage.COMPLETED
             val fwVersion = installState.installedVersion.ifBlank { settings.qemuFirmwareVersion }
-            cloudRepository.ensureUserProfile(
+            cloud.ensureUserProfile(
                 displayName = userDisplayName,
                 darkMode = settings.darkMode,
                 mouseInputMode = settings.mouseInputMode,
@@ -386,8 +387,8 @@ class WinDroidViewModel(
                     status = VmStatus.STOPPED,
                 )
                 if (isAuthenticated) {
-                    cloudRepository.updateFirmwareStatus(installed = true, version = version)
-                    cloudRepository.uploadVmActivity(
+                    cloudRepository?.updateFirmwareStatus(installed = true, version = version)
+                    cloudRepository?.uploadVmActivity(
                         title = "QEMU Firmware Installed Online",
                         detail = "Downloaded verified UEFI OVMF & QEMU PC-BIOS ROM pack ($version).",
                         status = VmStatus.STOPPED,
@@ -527,7 +528,7 @@ class WinDroidViewModel(
                         status = VmStatus.STOPPED,
                     )
                     if (isAuthenticated) {
-                        cloudRepository.updateFirmwareStatus(installed = true, version = "custom-${file.name}")
+                        cloudRepository?.updateFirmwareStatus(installed = true, version = "custom-${file.name}")
                     }
                     _bannerMessage.value = "UEFI firmware (${file.name}) imported successfully."
                 }.onFailure { err ->
@@ -681,7 +682,7 @@ class WinDroidViewModel(
                         )
                         repository.saveCrashReport(report)
                         if (isAuthenticated) {
-                            cloudRepository.uploadCrashReport(report)
+                            cloudRepository?.uploadCrashReport(report)
                         }
                         logLocalAndCloudActivity(
                             title = title,
@@ -776,7 +777,7 @@ class WinDroidViewModel(
                     )
                     repository.saveCrashReport(report)
                     if (isAuthenticated) {
-                        cloudRepository.uploadCrashReport(report)
+                        cloudRepository?.uploadCrashReport(report)
                     }
                 }
                 if (ok) {
@@ -892,9 +893,10 @@ class WinDroidViewModel(
     fun setDarkMode(enabled: Boolean) {
         viewModelScope.launch {
             repository.setDarkMode(enabled)
+            val cloud = cloudRepository ?: return@launch
             if (!isAuthenticated) return@launch
             val current = uiState.value
-            cloudRepository.ensureUserProfile(
+            cloud.ensureUserProfile(
                 displayName = userDisplayName,
                 darkMode = enabled,
                 mouseInputMode = current.settings.mouseInputMode,
@@ -909,9 +911,10 @@ class WinDroidViewModel(
     fun setMouseInputMode(mode: MouseInputMode) {
         viewModelScope.launch {
             repository.setMouseInputMode(mode)
+            val cloud = cloudRepository ?: return@launch
             if (!isAuthenticated) return@launch
             val current = uiState.value
-            cloudRepository.ensureUserProfile(
+            cloud.ensureUserProfile(
                 displayName = userDisplayName,
                 darkMode = current.settings.darkMode,
                 mouseInputMode = mode,
@@ -956,8 +959,9 @@ class WinDroidViewModel(
     }
 
     private suspend fun syncVmProfileToCloud(config: VmConfig) {
+        val cloud = cloudRepository ?: return
         if (!isAuthenticated) return
-        cloudRepository.syncVmProfile(config)
+        cloud.syncVmProfile(config)
             .onSuccess { _cloudSyncError.value = null }
             .onFailure { err -> _cloudSyncError.value = err.localizedMessage ?: "Cloud VM profile sync failed." }
     }
@@ -965,7 +969,7 @@ class WinDroidViewModel(
     private suspend fun logLocalAndCloudActivity(title: String, detail: String, status: VmStatus) {
         repository.logActivity(title = title, detail = detail, status = status)
         if (isAuthenticated) {
-            cloudRepository.uploadVmActivity(title = title, detail = detail, status = status)
+            cloudRepository?.uploadVmActivity(title = title, detail = detail, status = status)
         }
     }
 
@@ -982,7 +986,7 @@ class WinDroidViewModel(
                 )
                 repository.saveCrashReport(report)
                 if (isAuthenticated) {
-                    cloudRepository.uploadCrashReport(report)
+                    cloudRepository?.uploadCrashReport(report)
                 }
             }
         }

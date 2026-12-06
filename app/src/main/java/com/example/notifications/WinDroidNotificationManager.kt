@@ -74,7 +74,7 @@ class WinDroidNotificationManager(private val context: Context) {
         if (!hasNotificationAccess()) return
         ensureChannelsCreated()
         val notification = NotificationCompat.Builder(context, CHANNEL_VM_STATUS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification_windroid)
             .setContentTitle("WinDroid 11 Notifications Active")
             .setContentText("You will receive live VM status and QEMU firmware download alerts.")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -96,7 +96,7 @@ class WinDroidNotificationManager(private val context: Context) {
         if (!hasNotificationAccess()) return
         ensureChannelsCreated()
         val notification = NotificationCompat.Builder(context, CHANNEL_VM_STATUS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification_windroid)
             .setContentTitle("$vmName — $statusTitle")
             .setContentText(detail)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
@@ -119,7 +119,7 @@ class WinDroidNotificationManager(private val context: Context) {
         if (!hasNotificationAccess()) return
         ensureChannelsCreated()
         val builder = NotificationCompat.Builder(context, CHANNEL_FIRMWARE)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification_windroid)
             .setContentTitle(title)
             .setContentText(detail)
             .setPriority(NotificationCompat.PRIORITY_LOW)

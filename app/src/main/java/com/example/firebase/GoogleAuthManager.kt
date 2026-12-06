@@ -15,6 +15,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -48,13 +49,17 @@ private fun resolveWebClientId(context: Context): String {
  */
 fun attemptAutoSignIn(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
 ) {
     scope.launch {
         try {
+            if (FirebaseApp.getApps(context).isEmpty() || credentialManager == null) {
+                onUnauthenticated()
+                return@launch
+            }
             if (Firebase.auth.currentUser != null) {
                 onAuthSuccess()
                 return@launch
@@ -97,7 +102,7 @@ fun attemptAutoSignIn(
  */
 fun onGoogleSignInClicked(
     context: Context,
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
@@ -106,6 +111,10 @@ fun onGoogleSignInClicked(
     val activity = context as? Activity
     if (activity == null) {
         onAuthError("Unable to launch Google Sign-In without an active Activity.")
+        return
+    }
+    if (FirebaseApp.getApps(context).isEmpty() || credentialManager == null) {
+        onAuthError("Firebase Cloud Sign-In is not configured in this APK build. Tap Skip Sign-In (Offline Mode) to continue locally.")
         return
     }
 
@@ -146,14 +155,14 @@ fun onGoogleSignInClicked(
  * Safe sign-out wrapping Credential Manager cleanup + Firebase.auth.signOut() in NonCancellable.
  */
 fun signOutUser(
-    credentialManager: CredentialManager,
+    credentialManager: CredentialManager?,
     scope: CoroutineScope,
     onSignOutComplete: () -> Unit = {},
 ) {
     scope.launch {
         withContext(NonCancellable) {
             try {
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                credentialManager?.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: Throwable) {
                 Log.w("Auth", "Failed to clear credential state: ${e.message}")
             } finally {

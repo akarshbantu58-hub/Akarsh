@@ -37,8 +37,14 @@ class WinDroidApplication : Application() {
         private set
     lateinit var notificationManager: WinDroidNotificationManager
         private set
-    val cloudRepository: FirestoreCloudRepository by lazy {
-        FirestoreCloudRepository(this)
+    val cloudRepository: FirestoreCloudRepository? by lazy {
+        runCatching {
+            if (FirebaseApp.getApps(this).isNotEmpty()) {
+                FirestoreCloudRepository(this)
+            } else {
+                null
+            }
+        }.getOrNull()
     }
 
     override fun onCreate() {
