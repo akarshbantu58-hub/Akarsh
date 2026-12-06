@@ -1,0 +1,6 @@
+{
+  "name": "WinDroid 11",
+  "description": "Android QEMU x86_64 virtual machine manager and workstation for running Windows ISOs on ARM64 devices with Fluent Design UI, SAF ISO importer, virtual mouse/keyboard, and diagnostics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

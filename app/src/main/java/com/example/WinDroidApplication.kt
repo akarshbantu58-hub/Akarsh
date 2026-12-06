@@ -1,0 +1,70 @@
+package com.example
+
+import android.app.Application
+import com.example.data.local.AppPreferences
+import com.example.data.local.WinDroidDatabase
+import com.example.data.repository.WinDroidRepository
+import com.example.diagnostics.CrashReporter
+import com.example.qemu.HostHardwareInspector
+import com.example.qemu.IsoInspector
+import com.example.qemu.QemuRuntimeManager
+import com.example.qemu.VirtualDiskManager
+import kotlinx.coroutines.runBlocking
+
+class WinDroidApplication : Application() {
+
+    lateinit var database: WinDroidDatabase
+        private set
+    lateinit var preferences: AppPreferences
+        private set
+    lateinit var repository: WinDroidRepository
+        private set
+    lateinit var hardwareInspector: HostHardwareInspector
+        private set
+    lateinit var isoInspector: IsoInspector
+        private set
+    lateinit var diskManager: VirtualDiskManager
+        private set
+    lateinit var qemuManager: QemuRuntimeManager
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        database = WinDroidDatabase.getInstance(this)
+        preferences = AppPreferences(this)
+        repository = WinDroidRepository(
+            vmConfigDao = database.vmConfigDao(),
+            virtualDiskDao = database.virtualDiskDao(),
+            vmActivityDao = database.vmActivityDao(),
+            crashReportDao = database.crashReportDao(),
+            preferences = preferences,
+        )
+        hardwareInspector = HostHardwareInspector(this)
+        isoInspector = IsoInspector(this)
+        diskManager = VirtualDiskManager(this)
+        qemuManager = QemuRuntimeManager(this)
+
+        installUncaughtExceptionLogger()
+    }
+
+    private fun installUncaughtExceptionLogger() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            runCatching {
+                val hw = runCatching { hardwareInspector.inspect() }.getOrNull()
+                val report = CrashReporter.createReport(
+                    title = "Uncaught Exception on ${thread.name}",
+                    errorMessage = throwable.message ?: throwable.stackTraceToString().take(1200),
+                    exceptionType = throwable.javaClass.name,
+                    hardware = hw,
+                    vmConfig = null,
+                    qemuLogs = qemuManager.getLogsSnapshot(),
+                )
+                runBlocking {
+                    repository.saveCrashReport(report)
+                }
+            }
+            previous?.uncaughtException(thread, throwable)
+        }
+    }
+}

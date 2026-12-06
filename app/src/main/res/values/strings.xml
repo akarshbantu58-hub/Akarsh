@@ -1,0 +1,37 @@
+<resources>
+    <string name="app_name">WinDroid 11</string>
+    <string name="brand_title">WINDROID-11</string>
+    <string name="brand_subtitle">QEMU x86_64 Virtual Machine Workstation</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_config">VM Config</string>
+    <string name="nav_display">Display</string>
+    <string name="nav_diagnostics">Diagnostics</string>
+    <string name="action_boot_pc">Boot PC</string>
+    <string name="action_open_display">Open VM Display</string>
+    <string name="action_vm_config">VM Configuration</string>
+    <string name="action_import_iso">Import ISO</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_save_config">Save Configuration</string>
+    <string name="action_copy_crash_report">Copy Crash Report</string>
+    <string name="action_create_disk">Create Virtual Disk</string>
+    <string name="action_import_firmware">Import UEFI Firmware</string>
+    <string name="status_stopped">Stopped</string>
+    <string name="status_starting">Starting</string>
+    <string name="status_running">Running</string>
+    <string name="status_paused">Paused</string>
+    <string name="status_error">Error</string>
+    <string name="vm_ctrl_start">Start</string>
+    <string name="vm_ctrl_pause">Pause</string>
+    <string name="vm_ctrl_resume">Resume</string>
+    <string name="vm_ctrl_restart">Restart</string>
+    <string name="vm_ctrl_shutdown">Shutdown</string>
+    <string name="vm_ctrl_force_stop">Force Stop</string>
+    <string name="vm_ctrl_fullscreen">Fullscreen</string>
+    <string name="vm_ctrl_keyboard">Keyboard</string>
+    <string name="vm_ctrl_mouse">Mouse</string>
+    <string name="vm_ctrl_settings">VM Settings</string>
+    <string name="cd_windroid_logo">WinDroid 11 Logo</string>
+    <string name="cd_fluent_backdrop">Fluent Design abstract backdrop</string>
+    <string name="cd_settings">Open Settings</string>
+    <string name="cd_vm_display">Live QEMU Virtual Machine Display</string>
+</resources>
