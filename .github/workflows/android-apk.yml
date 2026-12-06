@@ -67,14 +67,17 @@ jobs:
         run: ./gradlew :app:assembleDebug --no-daemon
 
       - name: Prepare Signed Release APK (when keystore secrets are configured)
-        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
-          ./gradlew :app:assembleRelease --no-daemon
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
+            ./gradlew :app:assembleRelease --no-daemon
+          else
+            echo "Release signing secrets are not configured; skipping signed release APK."
+          fi
 
       - name: Copy APK artifacts to dist/
         run: |
